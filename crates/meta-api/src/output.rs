@@ -140,7 +140,13 @@ pub fn report(p: &Project, path: &Path) -> Result<()> {
     if p.report.is_empty() {
         return Err("The report is empty. Add something to it first.".into());
     }
-    let mut parts = p.report.iter().map(|x| piece(p, x)).collect::<Result<Vec<_>>>()?;
+    let shown = |x: &Piece| {
+        piece(p, x).map_err(|e| {
+            let from = x.analysis().and_then(|id| p.analysis(id).ok()).map_or("an analysis", |a| &a.name);
+            format!("{e} The report still has that part of {from}. Remove it from the report, or change the analysis back.")
+        })
+    };
+    let mut parts = p.report.iter().map(shown).collect::<Result<Vec<_>>>()?;
     let used = |a: &&SavedAnalysis| p.report.iter().any(|x| x.analysis() == Some(a.id));
     for a in p.analyses.iter().filter(used) {
         parts.push(Shown::Small(format!("{}: {}", a.name.replace('*', ""), tables::settings_line(&run(p, a.id)?.1))));

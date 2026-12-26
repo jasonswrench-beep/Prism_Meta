@@ -1,6 +1,6 @@
 # Validation
 
-Prism Meta's results are compared with R's metafor. The last comparison covered 83 analyses and 6,947 values, made with
+Prism Meta's results are compared with R's metafor. The last comparison covered 83 analyses and 6,999 values, made with
 R 4.3.3 and metafor 4.4.0. The largest difference was 1e-9.
 
 | Result | Must agree to |
@@ -34,7 +34,32 @@ The studies are made up, from a fixed seed. None of metafor's code or data is in
   *p* value.
 - Trim and fill: `trimfill` for the number and side. The summary with the added effect sizes is `rma` on the filled data
   with the analysis's own settings, because `trimfill`'s last step leaves out the Knapp-Hartung adjustment.
+  The version with a fixed-effect model to find them is `trimfill` of an `rma` with `method = "FE"`.
 - Fail-safe N: `fsn`. Leave-one-out and influence: `leave1out` and `influence`, with its default limits for flags.
+
+## Published results
+
+Five data sets were also taken through the app, from importing the file to saving the report, and compared with the
+results printed in Harrer, Cuijpers, Furukawa, and Ebert's *Doing Meta-Analysis With R: A Hands-On Guide* (2021, Chapman &
+Hall/CRC). "Agree" means to the decimals the app shows. The data stay with
+the book and aren't copied here.
+
+| Data | Compared | Result |
+|---|---|---|
+| 29 correlations of health with well-being | Summary, interval, test, Q, τ² and its interval | All agree |
+| 9 studies' means and standard deviations | Hedges' g, interval, *p*, τ² | All agree |
+| 18 standardized mean differences | Summary, prediction interval, τ², two subgroup analyses, two meta-regressions, Egger's test, trim and fill, the summary without three studies | All agree, except as below |
+| 18 studies' events, as risk ratios | Summary, interval, test, Q, τ² and its interval | All agree |
+| 36 effect sizes with two moderators | Two meta-regressions: coefficients, tests, τ², R² | All agree |
+
+The book differs in three places, each a choice of method:
+
+- **I²** is worked out from Q there, and from τ² here and in metafor (62.6% and 64.6% for the 18 mean differences).
+- **Trim and fill** looks for missing effect sizes with a fixed-effect model there, and with the analysis's own model here
+  and in metafor (8 and 0 found for the same data). When the two disagree, the table's note gives both.
+- **Subgroups that share one τ²**, with the Knapp-Hartung adjustment: the book adjusts each group's interval by itself and
+  tests the difference with chi-square. Here one adjustment covers the whole model and the test is an *F* test, as in
+  metafor and in the book's own meta-regression on that moderator.
 
 ## Not compared with metafor
 

@@ -224,16 +224,16 @@ const NAMES: &[(&str, &[&str])] = &[
     ("mean_post", &["meanafter", "posttestmean", "meanposttest", "postmean"]),
     ("n_pairs", &["nbeforeandafter"]),
     ("r_pairs", &["rbeforewithafter", "rprepost"]),
-    ("events1", &["ai", "event1", "eventst", "eventstreatment", "treatmentevents", "x1"]),
-    ("events2", &["ci", "event2", "eventsc", "eventscontrol", "controlevents", "x2"]),
+    ("events1", &["ai", "event1", "evente", "eventse", "eventexperimental", "eventsexperimental", "eventst", "eventstreatment", "treatmentevents", "x1"]),
+    ("events2", &["ci", "event2", "eventc", "eventcontrol", "eventsc", "eventscontrol", "controlevents", "x2"]),
     ("prop1", &["proportion1", "p1"]),
     ("prop2", &["proportion2", "p2"]),
     ("events", &["xi", "x", "event", "count", "cases"]),
     ("prop", &["proportion", "rate"]),
     ("mean", &["m", "mi", "average"]),
     ("sd", &["sdi", "standarddeviation", "stddev"]),
-    ("effect", &["yi", "es", "effectsize", "estimate", "g", "d", "hedgesg"]),
-    ("se", &["sei", "standarderror", "stderr", "seofeffect"]),
+    ("effect", &["yi", "es", "effectsize", "estimate", "g", "d", "hedgesg", "te", "treatmenteffect"]),
+    ("se", &["sei", "standarderror", "stderr", "seofeffect", "sete", "seyi", "seg", "sees"]),
 ];
 
 fn simple(s: &str) -> String {

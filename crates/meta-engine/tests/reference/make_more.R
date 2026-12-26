@@ -58,13 +58,15 @@ add <- function(name, d, method = "REML", knha = FALSE, separate = FALSE, subgro
   if (is.null(subgroup) && is.null(moderators)) {
     e <- regtest(y, v, model = "lm"); pet <- summary(lm(y ~ sqrt(v), weights = 1 / v)); peese <- lm(y ~ v, weights = 1 / v); s <- summary(peese)$coefficients
     k <- suppressWarnings(ranktest(y, v)); t <- trimfill(r)
+    # The same with a fixed-effect model to find the missing ones, and the analysis's own settings for the summary.
+    u <- trimfill(model("FE", FALSE, y, v)); z <- model(method, knha, as.numeric(u$yi), u$vi)
     # trimfill's own last step uses a looser tolerance and leaves out the Knapp-Hartung adjustment, so the filled data are
     # fitted again with this analysis's settings.
     w <- model(method, knha, as.numeric(t$yi), t$vi)
     parts$bias <- vals(egger_t = e$zval, egger_p = e$pval, pet = e$est, pet_lower = e$ci.lb, pet_upper = e$ci.ub, pet_p = pet$coefficients[1, 4],
                        peese = s[1, 1], peese_lower = confint(peese)[1, 1], peese_upper = confint(peese)[1, 2], peese_p = s[1, 4],
                        rank = as.numeric(k$tau), rank_p = k$pval, added = t$k0, added_se = t$se.k0, filled = w$beta[1], filled_se = w$se, filled_lower = w$ci.lb, filled_upper = w$ci.ub,
-                       filled_tau2 = w$tau2, fail_safe = fsn(y, v)$fsnum)
+                       filled_tau2 = w$tau2, fixed_added = u$k0, fixed_filled = z$beta[1], fixed_lower = z$ci.lb, fixed_upper = z$ci.ub, fail_safe = fsn(y, v)$fsnum)
     parts$side <- sprintf('"%s"', t$side)
     l <- leave1out(r); i <- influence(r); n <- i$inf
     parts$without <- obj(lapply(list(b = l$estimate, se = l$se, lower = l$ci.lb, upper = l$ci.ub, p = l$pval, q = l$Q, tau2 = if (is.null(l$tau2)) 0 * y else l$tau2, i2 = l$I2,

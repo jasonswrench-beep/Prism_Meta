@@ -486,7 +486,7 @@ pub fn funnel(a: &Analysis, look: &FunnelLook) -> Plot {
     let points: Vec<(f64, f64)> = a.studies.iter().map(|s| (s.effect.y, s.effect.v.sqrt())).collect();
     let center = a.summary.estimate;
     let (y, v): (Vec<f64>, Vec<f64>) = a.studies.iter().map(|s| (s.effect.y, s.effect.v)).unzip();
-    let added = if look.filled && y.len() > 2 { trim_fill(&y, &v, &a.settings) } else { None };
+    let added = if look.filled && y.len() > 2 { trim_fill(&y, &v, &a.settings, a.settings.method) } else { None };
     let open_points: Vec<(f64, f64)> = added.iter().flat_map(|t| &t.filled).map(|(e, v)| (*e, v.sqrt())).collect();
     let most = points.iter().map(|p| p.1).fold(0.0, f64::max);
     let ys = ticks(0.0, most * 1.02, 5);

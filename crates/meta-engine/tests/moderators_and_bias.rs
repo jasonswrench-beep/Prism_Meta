@@ -112,8 +112,9 @@ fn moderators_and_bias_agree_with_metafor() {
         if a["bias"].is_object() {
             let b = bias(&got).unwrap();
             let (egger, pet, peese, t, rank) = (b.egger.unwrap(), b.pet.unwrap(), b.peese.unwrap(), b.trim_fill.unwrap(), b.rank.unwrap());
+            let fixed = b.trim_fill_fixed.unwrap_or_else(|| t.clone());
             let tested = |name: &str, t: Tested| interval(name, t.b, t.se, t.p);
-            let ours = json!({ "egger_t": egger.t, "egger_p": egger.p, "rank": rank.0, "rank_p": rank.1, "added": t.added, "added_se": t.added_se, "filled_tau2": t.tau2, "fail_safe": b.fail_safe });
+            let ours = json!({ "egger_t": egger.t, "egger_p": egger.p, "rank": rank.0, "rank_p": rank.1, "added": t.added, "added_se": t.added_se, "filled_tau2": t.tau2, "fixed_added": fixed.added, "fixed_filled": fixed.summary.estimate, "fixed_lower": fixed.summary.lower, "fixed_upper": fixed.summary.upper, "fail_safe": b.fail_safe });
             c.all(name, &a["bias"], &[tested("pet", pet), tested("peese", peese), interval("filled", t.summary, t.se, 0.0)].into_iter().fold(ours, with));
             assert_eq!(a["side"], t.side, "{name}");
             let left_out = without_each(&got).unwrap();
