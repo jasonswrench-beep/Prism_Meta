@@ -6,6 +6,7 @@ pub mod analysis;
 pub mod convert;
 pub mod docx;
 pub mod effect;
+pub mod exchange;
 pub mod files;
 pub mod handoff;
 pub mod import;

@@ -118,6 +118,8 @@ export interface ProjectState {
   project: { title: string; measure: Measure; columns: Column[]; rows: Row[]; analyses: SavedAnalysis[]; report: Piece[] };
   /** Cells that should hold a number and don't. */
   problems: { row: number; col: string }[];
+  /** What studies from Prism Reference Manager cite, by the study's name in the table. */
+  citations: { study: string; about: string }[];
   /** Statistics a column can still be added for, and the scales the studies can be combined on (the usual one first). */
   more_statistics: { id: string; name: string }[];
   scales: { id: string; name: string }[];

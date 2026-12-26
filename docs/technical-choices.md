@@ -15,6 +15,7 @@
 | An analysis stores its settings, not its results | The results always fit the study table, and the settings are enough to repeat them |
 | Plots are drawn once, as SVG, by the engine | The screen, the files and the report show the same picture |
 | Tables and the results paragraph also come from the engine | A number can't differ between the screen, a file and the report |
+| Studies from Prism Reference Manager stay linked by their name in the table, with the source's id kept beside it | One study can have many rows, and importing again finds it. References are formatted in that program, which owns citation styles |
 | Import reads the whole file as text, and the person confirms where each column goes | Nothing is guessed silently. Decimal commas and old text encodings are converted, and the dialog says so |
 | `resvg` stays at the version `svg2pdf` uses | One copy of the SVG reader instead of two |
 | Subgroups share one τ² unless the person says otherwise | A subgroup of a few studies can't estimate its own well |

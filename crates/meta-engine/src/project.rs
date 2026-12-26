@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::analysis::Settings;
 use crate::effect::Scale;
+use crate::exchange::Citation;
 use crate::plots::{BubbleLook, ForestLook, FunnelLook};
 use crate::Result;
 
@@ -78,6 +79,9 @@ pub struct Project {
     /// The report, piece by piece.
     #[serde(default)]
     pub report: Vec<Piece>,
+    /// What the studies imported from Prism Reference Manager cite.
+    #[serde(default)]
+    pub citations: Vec<Citation>,
 }
 
 /// An analysis's settings and how its plots look. Its results are worked out again each time, so they always fit the
@@ -228,7 +232,7 @@ impl Project {
         columns.extend(measure.statistics().iter().take(measure.usual()).map(statistic));
         columns.push(column("source", "Page or table", Kind::Text, Role::Record));
         columns.push(column("notes", "Notes", Kind::Text, Role::Record));
-        let mut p = Project { title: title.trim().to_string(), measure, columns, rows: vec![], analyses: vec![], report: vec![] };
+        let mut p = Project { title: title.trim().to_string(), measure, columns, rows: vec![], analyses: vec![], report: vec![], citations: vec![] };
         p.add_rows(10);
         p
     }
@@ -252,12 +256,22 @@ impl Project {
         }
         let row = self.rows.iter_mut().find(|r| r.id == row).ok_or("That row is no longer in the table.")?;
         let text = text.trim();
-        if text.is_empty() {
-            row.cells.remove(col);
-        } else {
-            row.cells.insert(col.into(), text.into());
+        let before = if text.is_empty() { row.cells.remove(col) } else { row.cells.insert(col.into(), text.into()) };
+        if let (true, Some(before)) = (col == "study" && !text.is_empty(), before) {
+            self.follow_name(&before, text);
         }
         Ok(())
+    }
+
+    /// Keeps a study's citation when its name is corrected in its last row.
+    fn follow_name(&mut self, before: &str, now: &str) {
+        let is = |a: &str, b: &str| a.to_lowercase() == b.to_lowercase();
+        if self.citations.iter().any(|c| is(&c.study, now)) || self.rows.iter().any(|r| r.cells.get("study").is_some_and(|s| is(s, before))) {
+            return;
+        }
+        if let Some(c) = self.citations.iter_mut().find(|c| is(&c.study, before) && c.fits(now)) {
+            c.study = now.into();
+        }
     }
 
     /// Adds a moderator column, before the source and notes columns.
@@ -336,6 +350,10 @@ impl Project {
         let mut ids = std::collections::HashSet::new();
         if !self.analyses.iter().all(|a| a.id < u32::MAX && ids.insert(a.id)) || self.report.iter().any(|p| p.analysis().is_some_and(|a| !ids.contains(&a))) {
             return Err("The file is damaged: its analyses don't fit together.".into());
+        }
+        let mut studies = std::collections::HashSet::new();
+        if !self.citations.iter().all(|c| studies.insert(c.study.to_lowercase())) {
+            return Err("The file is damaged: a study has two citations.".into());
         }
         Ok(())
     }

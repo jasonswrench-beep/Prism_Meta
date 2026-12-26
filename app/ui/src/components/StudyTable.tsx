@@ -54,6 +54,8 @@ export function StudyTable({ state, run, onAddModerator, onImport }: Props) {
   const { columns, rows } = state.project;
   const problems = new Set(state.problems.map((p) => `${p.row}/${p.col}`));
 
+  const citations = new Map(state.citations.map((c) => [c.study.toLowerCase(), c.about]));
+
   const [chosen, setChosen] = useState('');
   const scale = state.scales.find((s) => s.id === chosen) ?? state.scales[0];
   const [effects, setEffects] = useState(new Map<number, RowEffect>());
@@ -158,13 +160,15 @@ export function StudyTable({ state, run, onAddModerator, onImport }: Props) {
                 </th>
                 {columns.map((c) => {
                   const text = r.cells[c.id] ?? '';
+                  const cites = c.id === 'study' ? citations.get(text.toLowerCase()) : undefined;
                   return (
                     <td key={c.id}>
                       <input
                         // A new value from the engine (undo, paste) replaces the field.
                         key={text}
                         defaultValue={text}
-                        className={c.kind === 'number' ? 'num' : undefined}
+                        className={c.kind === 'number' ? 'num' : cites ? 'cited' : undefined}
+                        title={cites}
                         aria-label={`${c.name}, row ${i + 1}`}
                         aria-invalid={problems.has(`${r.id}/${c.id}`) || undefined}
                         data-row={i}

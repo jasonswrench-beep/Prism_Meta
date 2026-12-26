@@ -10,7 +10,7 @@ use meta_engine::analysis::label;
 use meta_engine::convert::{convert, Input};
 use meta_engine::effect::{effect, Missing, Scale};
 use meta_engine::project::{parse_number, Kind, Measure, Piece, Project, SavedAnalysis};
-use meta_engine::{files, handoff, import, Result};
+use meta_engine::{exchange, files, handoff, import, Result};
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -139,6 +139,11 @@ impl Session {
             report: Vec<Piece>,
         }
         #[derive(Deserialize)]
+        struct Sources {
+            path: PathBuf,
+            ids: Vec<String>,
+        }
+        #[derive(Deserialize)]
         struct On {
             scale: Scale,
         }
@@ -249,6 +254,11 @@ impl Session {
                 let sheet = import::read(&i.path, i.sheet.as_deref(), i.header)?;
                 self.change(|p| import::add(p, &sheet, &i.map).map(|_| ()))?;
             }
+            "sources_read" => return Ok(json!(exchange::open(self.project()?, &args::<At>(a)?.path)?)),
+            "sources_add" => {
+                let s: Sources = args(a)?;
+                self.change(|p| exchange::open(p, &s.path).and_then(|x| exchange::add(p, &x, &s.ids)))?;
+            }
             "convert" => return Ok(json!(convert(&args::<Input>(a)?)?)),
             "undo" => {
                 if let (Some(before), Some(now)) = (self.undo.pop(), self.project.as_mut()) {
@@ -305,6 +315,7 @@ impl Session {
         json!({
             "project": p,
             "problems": problems,
+            "citations": p.citations.iter().map(|c| json!({ "study": c.study, "about": c.about() })).collect::<Vec<_>>(),
             "more_statistics": p.more_statistics().iter().map(|(id, name)| json!({ "id": id, "name": name })).collect::<Vec<_>>(),
             "scales": Scale::of(p.measure).iter().map(|s| json!({ "id": s, "name": s.name() })).collect::<Vec<_>>(),
             "file": self.path.as_ref().and_then(|f| f.file_name()).map(|n| n.to_string_lossy()),
@@ -647,5 +658,23 @@ mod tests {
         let st = s.handle("open", json!({ "path": example })).unwrap();
         assert_eq!((st["dirty"].clone(), st["file"].clone()), (json!(true), Value::Null));
         assert_eq!(st["project"]["rows"][0]["cells"]["study"], "Example Study A");
+    }
+
+    #[test]
+    fn studies_from_the_reference_manager_are_linked_in_one_step() {
+        let dir = temp("exchange");
+        let path = dir.join("prism-exchange.json");
+        let source = |id: &str, family: &str| json!({ "id": id, "citekey": "", "inclusion": "included", "csl": { "id": id, "type": "book", "title": "T", "author": [{ "family": family }], "issued": { "date-parts": [[2020]] } } });
+        let file = json!({ "manifest": { "format": "prism-family-exchange", "version": "1.1", "library_id": "L" }, "sources": [source("1", "Okafor"), source("2", "Novak")], "excerpts": [] });
+        std::fs::write(&path, file.to_string()).unwrap();
+        let mut s = started(None);
+        let look = s.handle("sources_read", json!({ "path": path })).unwrap();
+        assert_eq!((look["sources"][1]["citation"]["study"].as_str(), look["sources"][1]["standing"].as_str()), (Some("Novak (2020)"), Some("new")));
+        let st = s.handle("sources_add", json!({ "path": path, "ids": ["2"] })).unwrap();
+        assert_eq!(st["citations"], json!([{ "study": "Novak (2020)", "about": "Novak. 2020. T" }]));
+        let saved = dir.join("p.pmeta");
+        s.handle("save", json!({ "path": saved })).unwrap();
+        assert_eq!(s.handle("open", json!({ "path": saved })).unwrap()["citations"], st["citations"]);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

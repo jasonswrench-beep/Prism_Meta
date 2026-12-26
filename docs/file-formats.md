@@ -5,7 +5,7 @@ know or whose version is newer than it can read.
 
 Version 2 of each added the `proportion` and `mean` measures and the statistics listed after "Also" below. Version 3 of
 project files added analyses, the report and the Group column. Version 4 added
-moderators in analyses, and their parts of the report. Older files still open.
+moderators in analyses, their parts of the report, and citations. Older files still open.
 
 ## Project, `.pmeta`, version 4
 
@@ -19,6 +19,13 @@ moderators in analyses, and their parts of the report. Older files still open.
 | `project.rows` | Each row's `id`, a number that identifies it, and `cells`, from column id to the text entered. Empty cells are left out |
 | `project.analyses` | Each analysis's `id`, `name`, `settings` (scale, estimator, adjustment, level, outcome, rows left out, and the columns used as `subgroup` and `moderators`) and how its `forest`, `funnel` and `bubble` plots look. Results aren't stored: they are worked out from the table each time |
 | `project.report` | The report's pieces in order: a `heading` or `text` with its `text`, or a `paragraph`, `summary`, `studies`, `forest`, `funnel`, `subgroups`, `regression`, `bubble`, `bias`, `leave_one_out` or `influence` with the `analysis` it comes from |
+| `project.citations` | What studies from Prism Reference Manager cite: the `study` as it is named in the table, the `library` and `id` of the source, its `citekey`, and its details as CSL JSON in `csl`, without the abstract |
+
+## Exchange file from Prism Reference Manager
+
+Prism Meta reads the file that Prism Reference Manager saves with **Notes > Exchange file for Prism research tools**
+(`prism-family-exchange`, version 1). That program's `docs/exchange-format.md` describes it. Prism Meta uses its
+`sources` and leaves its `excerpts` alone. It never writes the file.
 
 ## Hand-off, `.pmetax`, version 2
 
