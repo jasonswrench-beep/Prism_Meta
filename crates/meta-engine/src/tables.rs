@@ -6,7 +6,9 @@ use serde::Serialize;
 use crate::analysis::{Analysis, Interval};
 use crate::effect::Scale;
 use crate::model::Method;
-use crate::plots::heterogeneity_text;
+use crate::moderators::Group;
+use crate::plots::{heterogeneity_text, test_text};
+use crate::robust::{Bias, Tested, Without};
 use crate::text::{num, p_cell, p_words, short};
 use crate::Result;
 
@@ -130,6 +132,169 @@ fn title_words(s: Scale) -> &'static str {
     }
 }
 
+fn test_symbol(a: &Analysis) -> &'static str {
+    if a.settings.knapp_hartung { "*t*" } else { "*z*" }
+}
+
+/// The person's own words inside text with italics marks.
+fn own(s: &str) -> String {
+    s.replace('*', "")
+}
+
+fn reported(s: Scale, i: Interval) -> Interval {
+    Interval { estimate: s.reported(i.estimate), lower: s.reported(i.lower), upper: s.reported(i.upper) }
+}
+
+/// Each subgroup's summary, with the test of the differences between them in the note.
+pub fn subgroups(a: &Analysis) -> Result<Table> {
+    let g = a.subgroups.as_ref().ok_or("This analysis has no subgroups.")?;
+    let s = a.settings.scale;
+    let separate = g.groups.iter().any(|x| x.tau2.is_some());
+    let mut columns = vec!["Subgroup".to_string(), "*k*".into(), symbol(s), format!("{}% CI", level(a)), "*Q*".into(), "*p* for *Q*".into()];
+    if separate {
+        columns.extend(["τ²".into(), "*I*² (%)".into()]);
+    }
+    let row = |x: &Group| {
+        let own = |v: Option<f64>, d| v.map(|v| num(v, d, false)).unwrap_or_default();
+        let mut r = vec![x.name.clone(), x.k.to_string(), num(x.reported.estimate, 2, s.bare()), range(x.reported, 2, s.bare()), own(x.q.map(|q| q.statistic), 2), x.q.map(|q| p_cell(q.p)).unwrap_or_default()];
+        if separate {
+            r.extend([own(x.tau2, 3), own(x.i2, 1)]);
+        }
+        r
+    };
+    let mut note = format!("Test of the differences between subgroups: {}.", test_text(&g.between));
+    note += &match g.shared_tau2 {
+        Some(t) => format!(" The subgroups share one between-study variance, τ² = {}.", num(t, 3, false)),
+        None if separate => " Each subgroup has its own between-study variance.".into(),
+        None => String::new(),
+    };
+    note += " *Q* tests how much the effect sizes differ within a subgroup. CI = confidence interval.";
+    Ok(Table { title: format!("Subgroup Analysis by {}", g.name), columns, rows: g.groups.iter().map(row).collect(), note })
+}
+
+/// Enough decimals to show two digits of a coefficient's standard error.
+fn decimals(se: f64) -> usize {
+    (1.0 - se.log10().floor()).clamp(2.0, 6.0) as usize
+}
+
+pub fn regression(a: &Analysis) -> Result<Table> {
+    let r = a.regression.as_ref().ok_or("This analysis has no meta-regression.")?;
+    let columns = ["Term".to_string(), "*b*".into(), "*SE*".into(), format!("{}% CI", level(a)), test_symbol(a).into(), "*p*".into()].to_vec();
+    let rows = r
+        .coefficients
+        .iter()
+        .map(|c| {
+            let d = decimals(c.se);
+            vec![c.name.clone(), num(c.b.estimate, d, false), num(c.se, d, false), range(c.b, d, false), num(c.statistic, 2, false), p_cell(c.p)]
+        })
+        .collect();
+    let mut note = format!("Coefficients are for {}. Test of all moderators: {}.", scale_words(a.settings.scale), test_text(&r.omnibus));
+    if r.terms.len() > 1 {
+        note += &format!(" Each moderator: {}.", r.terms.iter().map(|t| format!("{}, {}", own(&t.name), test_text(&t.test))).collect::<Vec<_>>().join("; "));
+    }
+    for (name, reference) in r.terms.iter().filter_map(|t| t.reference.as_ref().map(|x| (&t.name, x))) {
+        note += &format!(" {} is compared with {}.", own(name), own(reference));
+    }
+    if let Some(d) = r.t_df {
+        note += &format!(" The *t* tests have {} degrees of freedom.", short(d));
+    }
+    note += &format!(" Heterogeneity left unexplained: {}, *I*² = {}%", test_text(&r.residual), num(r.i2, 1, false));
+    if let Some(t) = r.tau2 {
+        note += &format!(", τ² = {}", num(t, 3, false));
+    }
+    note += ".";
+    if let Some(r2) = r.r2 {
+        note += &format!(" The moderators account for *R*² = {}% of the between-study variance.", num(r2, 1, false));
+    }
+    note += " CI = confidence interval.";
+    Ok(Table { title: format!("Meta-Regression of {}", title_words(a.settings.scale)), columns, rows, note })
+}
+
+pub fn bias(a: &Analysis, b: &Bias) -> Table {
+    let s = a.settings.scale;
+    let null = s.has_null();
+    let k = a.studies.len();
+    let mut rows = Vec::new();
+    let mut add = |name: &str, value: String, interval: String, t: Option<Tested>| {
+        rows.push(vec![name.to_string(), value, interval, t.map(|t| num(t.t, 2, false)).unwrap_or_default(), t.map(|t| p_cell(t.p)).unwrap_or_default()]);
+    };
+    if let Some(e) = b.egger {
+        add("Egger's regression test, slope", num(e.b.estimate, 2, false), range(e.b, 2, false), Some(e));
+    }
+    for (name, t) in [("PET, effect at a standard error of 0", b.pet), ("PEESE, effect at a variance of 0", b.peese)] {
+        if let Some(t) = t {
+            let i = reported(s, t.b);
+            add(name, num(i.estimate, 2, s.bare()), range(i, 2, s.bare()), null.then_some(t));
+        }
+    }
+    if let Some(t) = &b.trim_fill {
+        let i = reported(s, t.summary);
+        add("Trim and fill, effect sizes added", if t.added > 0 { format!("{} ({})", t.added, t.side) } else { "0".into() }, String::new(), None);
+        add("Trim and fill, summary with them", num(i.estimate, 2, s.bare()), range(i, 2, s.bare()), None);
+    }
+    if let Some(n) = b.fail_safe {
+        add("Fail-safe N (not recommended)", num(n, 0, false), String::new(), None);
+    }
+    if let Some((tau, p)) = b.rank {
+        rows.insert(usize::from(b.egger.is_some()), vec!["Rank correlation test, Kendall's τ".into(), num(tau, 2, true), String::new(), String::new(), p_cell(p)]);
+    }
+    let mut note = String::new();
+    if let Some(e) = b.egger {
+        note += &format!("The *t* tests have {} degrees of freedom. ", short(e.df));
+    }
+    note += "A small *p* value for Egger's test or the rank correlation test says that small studies report different effects from large ones. Publication bias is one cause. Real differences between studies and chance are others, and a large *p* value doesn't rule bias out.";
+    if null && b.pet.is_some() {
+        note += " PET and PEESE estimate the effect after allowing for that pattern. The usual rule is to read PEESE when PET's *p* is below .10, and PET otherwise.";
+    }
+    if k < 10 {
+        note += &format!(" With {k} effect sizes, these methods can show very little: they are best kept for 10 or more.");
+    }
+    if matches!(s, Scale::HedgesG | Scale::CohenD | Scale::LogOddsRatio | Scale::LogRiskRatio | Scale::LogitProportion | Scale::Proportion | Scale::RiskDifference) {
+        note += " For this kind of effect size, the standard error depends partly on the effect itself, which can make these tests find a pattern without any bias.";
+    }
+    if b.fail_safe.is_some() {
+        note += " Fail-safe *N* is shown because readers may ask for it. It isn't recommended: it rests on *p* values alone, and assumes that unpublished studies average no effect.";
+    }
+    note += " CI = confidence interval.";
+    let columns = ["Method".to_string(), "Estimate".into(), format!("{}% CI", level(a)), "*t*".into(), "*p*".into()].to_vec();
+    Table { title: "Tests and Adjustments for Publication Bias".into(), columns, rows, note }
+}
+
+/// The summary without each effect size in turn.
+pub fn leave_one_out(a: &Analysis, w: &[Without]) -> Table {
+    let s = a.settings.scale;
+    let (null, random) = (s.has_null(), a.settings.method != Method::Fe);
+    let mut columns = vec!["Left out".to_string(), symbol(s), format!("{}% CI", level(a))];
+    columns.extend(null.then(|| "*p*".to_string()));
+    columns.extend(random.then(|| "τ²".to_string()));
+    columns.push("*I*² (%)".into());
+    let row = |estimate: Interval, p: f64, tau2: f64, i2: f64, name: &str| {
+        let mut r = vec![name.to_string(), num(estimate.estimate, 2, s.bare()), range(estimate, 2, s.bare())];
+        r.extend(null.then(|| p_cell(p)));
+        r.extend(random.then(|| num(tau2, 3, false)));
+        r.push(num(i2, 1, false));
+        r
+    };
+    let h = &a.heterogeneity;
+    let mut rows = vec![row(a.reported, a.p, h.random.as_ref().map_or(0.0, |r| r.tau2.estimate), h.i2, "None")];
+    rows.extend(w.iter().map(|w| row(w.reported, w.p, w.tau2, w.i2, &w.label)));
+    Table { title: "Summary Effect With Each Effect Size Left Out".into(), columns, rows, note: "Each row is the summary of the other effect sizes. CI = confidence interval.".into() }
+}
+
+/// How much each effect size matters, and which stand out.
+pub fn influence(w: &[Without]) -> Table {
+    let columns = ["Study", "Residual", "DFFITS", "Cook's *D*", "Covariance ratio", "Hat value", "Flag"].map(String::from).to_vec();
+    let flag = |w: &Without| match (w.outlier, w.influential) {
+        (true, true) => "Outlier, influential",
+        (true, false) => "Outlier",
+        (false, true) => "Influential",
+        _ => "",
+    };
+    let rows = w.iter().map(|w| [w.label.clone()].into_iter().chain([w.residual, w.dffits, w.cook, w.cov_ratio, w.hat].map(|v| num(v, 2, false))).chain([flag(w).to_string()]).collect()).collect();
+    let note = "Residual = distance from the summary of the other effect sizes, in standard errors. An outlier's residual is beyond ±1.96, which about 1 in 20 pass by chance. An influential effect size changes the summary noticeably when it is left out. Check both kinds for mistakes, but neither is by itself a reason to leave a study out.";
+    Table { title: "Influence of Each Effect Size".into(), columns, rows, note: note.into() }
+}
+
 /// Each study's effect size, interval and weight.
 pub fn studies(a: &Analysis) -> Table {
     let s = a.settings.scale;
@@ -179,6 +344,29 @@ pub fn paragraph(a: &Analysis) -> String {
     if let Some(p) = a.reported_prediction {
         t += &format!("The {l}% prediction interval, the range expected for the true effect in a similar new study, was {}. ", range(p, 2, bare));
     }
+    if let Some(g) = &a.subgroups {
+        let each: Vec<String> = g.groups.iter().map(|x| format!("{} for {} (*k* = {}, {l}% CI {})", num(x.reported.estimate, 2, bare), own(&x.name), x.k, range(x.reported, 2, bare))).collect();
+        let differ = if g.between.p < 0.05 { "differed" } else { "did not differ significantly" };
+        t += &format!("The summary {} {differ} between subgroups by {}, {}: {}. ", one(s), own(&g.name), test_text(&g.between), each.join("; "));
+    }
+    if let Some(r) = &a.regression {
+        let names: Vec<String> = r.terms.iter().map(|x| own(&x.name)).collect();
+        let list = match names.as_slice() {
+            [all @ .., last] if !all.is_empty() => format!("{} and {last}", all.join(", ")),
+            _ => names.join(""),
+        };
+        let related = if r.omnibus.p < 0.05 { "was related to the effect sizes" } else { "was not significantly related to the effect sizes" };
+        let together = if names.len() > 1 { "the combination of " } else { "" };
+        t += &format!("In a meta-regression, {together}{list} {related}, {}", test_text(&r.omnibus));
+        if let [only] = r.coefficients[1..].iter().collect::<Vec<_>>().as_slice() {
+            let d = decimals(only.se);
+            t += &format!(", *b* = {}, {l}% CI {}", num(only.b.estimate, d, false), range(only.b, d, false));
+        }
+        if let Some(r2) = r.r2 {
+            t += &format!(", *R*² = {}%", num(r2, 1, false));
+        }
+        t += ". ";
+    }
     t.trim_end().to_string()
 }
 
@@ -193,12 +381,19 @@ fn one(s: Scale) -> String {
 /// How the analysis was set up, in one line, so that it can be repeated.
 pub fn settings_line(a: &Analysis) -> String {
     // Asterisks in the person's own words would be read as italics marks.
-    let own = |s: &str| s.replace('*', "");
     let only = a.settings.outcome.as_ref().map(|o| format!(" Only effect sizes for the outcome \"{}\" were used.", own(o))).unwrap_or_default();
     let names = |by_choice: bool| a.skipped.iter().filter(|s| s.by_choice == by_choice).map(|s| own(&s.label)).collect::<Vec<_>>();
     let list = |what: &str, n: Vec<String>| if n.is_empty() { String::new() } else { format!(" {what}: {}.", n.join("; ")) };
+    let mut by = String::new();
+    if let Some(g) = &a.subgroups {
+        let spread = if g.shared_tau2.is_some() { ", which share one τ²" } else if a.settings.separate_tau2 { ", each with its own τ²" } else { "" };
+        by += &format!(" Subgroups by {}{spread}.", own(&g.name));
+    }
+    if let Some(r) = &a.regression {
+        by += &format!(" Meta-regression on {}.", r.terms.iter().map(|t| own(&t.name)).collect::<Vec<_>>().join(", "));
+    }
     format!(
-        "{}{only} Intervals are {}%. Effect sizes used: {}.{}{} Prism Meta {}.",
+        "{}{only}{by} Intervals are {}%. Effect sizes used: {}.{}{} Prism Meta {}.",
         model_note(a),
         level(a),
         a.studies.len(),

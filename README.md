@@ -12,9 +12,12 @@ What it does now:
 
 - A study table with a row for each effect size. Studies can report different statistics, and each row shows its effect
   size or what it still needs
-- Import from CSV and Excel
+- Import from CSV and Excel, and studies with their citations from Prism Reference Manager
 - Fixed and random-effects models, with heterogeneity and prediction intervals. Each analysis keeps its settings
-- Forest and funnel plots, saved as PNG, PDF or SVG
+- Subgroups with a test of their differences, and meta-regression
+- Publication bias: Egger's test, rank correlation, trim and fill, PET and PEESE
+- Leave-one-out, outliers and influential studies
+- Forest, funnel and bubble plots, saved as PNG, PDF or SVG
 - Tables in APA style, a results paragraph, and a report saved as a Word document
 - A calculator that converts among effect sizes
 

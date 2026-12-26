@@ -25,6 +25,10 @@ export interface Settings {
   level: number;
   outcome: string | null;
   left_out: number[];
+  /** Columns of the study table: the one that makes the subgroups, and those in the meta-regression. */
+  subgroup: string | null;
+  separate_tau2: boolean;
+  moderators: string[];
 }
 
 export interface ForestLook {
@@ -36,6 +40,7 @@ export interface ForestLook {
   values: boolean;
   prediction: boolean;
   heterogeneity: boolean;
+  subgroups: boolean;
   decimals: number;
   axis: string;
   left: string;
@@ -47,7 +52,16 @@ export interface ForestLook {
 export interface FunnelLook {
   style: 'grey' | 'color';
   contours: boolean;
+  filled: boolean;
   axis: string;
+}
+
+export interface BubbleLook {
+  style: 'grey' | 'color';
+  moderator: string | null;
+  band: boolean;
+  across: string;
+  up: string;
 }
 
 export interface SavedAnalysis {
@@ -56,9 +70,10 @@ export interface SavedAnalysis {
   settings: Settings;
   forest: ForestLook;
   funnel: FunnelLook;
+  bubble: BubbleLook;
 }
 
-export type AnalysisPart = 'paragraph' | 'summary' | 'studies' | 'forest' | 'funnel';
+export type AnalysisPart = 'paragraph' | 'summary' | 'studies' | 'forest' | 'funnel' | 'subgroups' | 'regression' | 'bubble' | 'bias' | 'leave_one_out' | 'influence';
 export type Piece = { piece: 'heading' | 'text'; text: string } | { piece: AnalysisPart; analysis: number };
 
 /** A table from the engine. Headings, and the first column of a summary, can hold *italics*. */
@@ -82,6 +97,9 @@ export interface Results {
   paragraph: string;
   setup: string;
   has_null: boolean;
+  subgroups: TableData | null;
+  regression: TableData | null;
+  bubble: Plot | null;
   analysis: {
     studies: { row: number; label: string; outcome: string | null; from: string; formula: string; note: string | null }[];
     skipped: { row: number; label: string; why: string; by_choice: boolean }[];
@@ -89,10 +107,19 @@ export interface Results {
   };
 }
 
+/** The checks on an analysis's overall summary. */
+export interface Checks {
+  bias: TableData;
+  leave_one_out: TableData;
+  influence: TableData;
+}
+
 export interface ProjectState {
   project: { title: string; measure: Measure; columns: Column[]; rows: Row[]; analyses: SavedAnalysis[]; report: Piece[] };
   /** Cells that should hold a number and don't. */
   problems: { row: number; col: string }[];
+  /** What studies from Prism Reference Manager cite, by the study's name in the table. */
+  citations: { study: string; about: string }[];
   /** Statistics a column can still be added for, and the scales the studies can be combined on (the usual one first). */
   more_statistics: { id: string; name: string }[];
   scales: { id: string; name: string }[];

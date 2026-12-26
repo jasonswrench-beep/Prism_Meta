@@ -153,6 +153,10 @@ table.studies{border-collapse:separate;border-spacing:0;font-size:13px;width:100
 .studies .rn{position:sticky;left:0;width:44px;background:#FAF9FE;color:var(--muted);font-weight:400;text-align:right;padding:0 10px;z-index:1}
 .studies thead .rn{z-index:3}
 .studies td input{width:100%;height:31px;border:0;background:transparent;padding:0 10px;border-radius:0}
+.studies td input.cited{box-shadow:inset 3px 0 0 var(--c2)}
+.sources{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:10px;max-height:46vh;overflow:auto}
+.sources li{padding:8px 12px;border-bottom:1px solid var(--line)}
+.sources li:last-child{border-bottom:0}
 .studies td input:focus{outline:2px solid var(--accent);outline-offset:-2px;box-shadow:none;background:#F3F0FF;border-radius:0}
 .studies td input[aria-invalid]{outline:2px dashed #C0304E;outline-offset:-2px;background:#FDECEF}
 .studies td:last-child{text-align:center;width:36px}
@@ -222,3 +226,7 @@ table.mapping{border-collapse:collapse;width:100%;font-size:13px}
   .btn,.tile,.iconbtn,.menubar button,.rail button,.textinput,select,.studies input{border:1px solid ButtonText}
   .callout,.toast,.card,.dialog,.menu{border:1px solid CanvasText}
 }
+
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line)}
+.tabs button{border:0;background:none;padding:8px 14px;font:inherit;font-weight:600;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:currentColor}

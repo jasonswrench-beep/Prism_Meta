@@ -3,24 +3,23 @@
 use std::path::Path;
 
 use meta_engine::analysis::{analyze, Analysis};
-use meta_engine::docx::{self, Part};
-use meta_engine::plots::{forest, funnel, Plot};
-use meta_engine::project::{Piece, Project, SavedAnalysis};
+use meta_engine::docx::{self, Part as Shown};
+use meta_engine::plots::{bubble, forest, funnel, Plot};
+use meta_engine::project::{Part, Piece, Project, SavedAnalysis, Words};
+use meta_engine::robust::{bias, without_each};
 use meta_engine::tables::{self, Table};
 use meta_engine::{render, Result};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-/// A part of an analysis that can be saved to a file.
+/// What can be saved to a file.
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum What {
-    Forest,
-    Funnel,
-    Summary,
-    Studies,
     /// Every effect size at full precision.
     Effects,
+    #[serde(untagged)]
+    Part(Part),
 }
 
 fn run(p: &Project, id: u32) -> Result<(&SavedAnalysis, Analysis)> {
@@ -37,9 +36,19 @@ pub fn results(p: &Project, id: u32) -> Result<Value> {
         "studies": tables::studies(&a),
         "paragraph": tables::paragraph(&a),
         "setup": tables::settings_line(&a),
+        "subgroups": a.subgroups.as_ref().map(|_| tables::subgroups(&a)).transpose()?,
+        "regression": a.regression.as_ref().map(|_| tables::regression(&a)).transpose()?,
+        "bubble": a.regression.as_ref().filter(|r| !r.lines.is_empty()).map(|_| bubble(&a, &saved.bubble)).transpose()?,
         "has_null": saved.settings.scale.has_null(),
         "analysis": a,
     }))
+}
+
+/// The checks on the overall summary. They refit the model many times, so they are made only when asked for.
+pub fn checks(p: &Project, id: u32) -> Result<Value> {
+    let (_, a) = run(p, id)?;
+    let left = without_each(&a)?;
+    Ok(json!({ "bias": tables::bias(&a, &bias(&a)?), "leave_one_out": tables::leave_one_out(&a, &left), "influence": tables::influence(&left) }))
 }
 
 fn extension(path: &Path) -> String {
@@ -62,7 +71,7 @@ fn plot_file(plot: &Plot, ext: &str) -> Result<Vec<u8>> {
 fn table_file(t: Table, ext: &str) -> Result<Vec<u8>> {
     match ext {
         "csv" => tables::csv(&t),
-        "docx" => docx::document("", &[Part::Table(t)]),
+        "docx" => docx::document("", &[Shown::Table(t)]),
         _ => Err("Tables can be saved as .docx or .csv.".into()),
     }
 }
@@ -71,41 +80,53 @@ pub fn export(p: &Project, id: u32, what: What, path: &Path) -> Result<()> {
     let (saved, a) = run(p, id)?;
     let ext = extension(path);
     let bytes = match what {
-        What::Forest => plot_file(&forest(&a, &saved.forest), &ext)?,
-        What::Funnel => plot_file(&funnel(&a, &saved.funnel), &ext)?,
-        What::Summary => table_file(tables::summary(&a), &ext)?,
-        What::Studies => table_file(tables::studies(&a), &ext)?,
         What::Effects if ext == "csv" => tables::effects_csv(&a)?,
         What::Effects => return Err("Effect sizes can be saved as .csv.".into()),
+        What::Part(what) => match part(saved, &a, what)? {
+            Shown::Table(t) => table_file(t, &ext)?,
+            Shown::Figure(plot, _) => plot_file(&plot, &ext)?,
+            Shown::Heading(t) | Shown::Text(t) | Shown::Small(t) if ext == "docx" => docx::document("", &[Shown::Text(t)])?,
+            _ => return Err("Text can be saved as .docx.".into()),
+        },
     };
     write(path, &bytes)
 }
 
-fn part(p: &Project, piece: &Piece) -> Result<Part> {
-    Ok(match piece {
-        Piece::Heading { text } => Part::Heading(text.clone()),
-        Piece::Text { text } => Part::Text(text.clone()),
-        Piece::Paragraph { analysis } => Part::Text(tables::paragraph(&run(p, *analysis)?.1)),
-        Piece::Summary { analysis } => Part::Table(tables::summary(&run(p, *analysis)?.1)),
-        Piece::Studies { analysis } => Part::Table(tables::studies(&run(p, *analysis)?.1)),
-        Piece::Forest { analysis } => {
-            let (s, a) = run(p, *analysis)?;
-            Part::Figure(forest(&a, &s.forest), format!("Forest Plot: {}", s.name))
-        }
-        Piece::Funnel { analysis } => {
-            let (s, a) = run(p, *analysis)?;
-            Part::Figure(funnel(&a, &s.funnel), format!("Funnel Plot: {}", s.name))
-        }
+fn part(saved: &SavedAnalysis, a: &Analysis, what: Part) -> Result<Shown> {
+    let figure = |plot: Plot, kind: &str| Shown::Figure(plot, format!("{kind}: {}", saved.name));
+    Ok(match what {
+        Part::Paragraph => Shown::Text(tables::paragraph(a)),
+        Part::Summary => Shown::Table(tables::summary(a)),
+        Part::Studies => Shown::Table(tables::studies(a)),
+        Part::Forest => figure(forest(a, &saved.forest), "Forest Plot"),
+        Part::Funnel => figure(funnel(a, &saved.funnel), "Funnel Plot"),
+        Part::Subgroups => Shown::Table(tables::subgroups(a)?),
+        Part::Regression => Shown::Table(tables::regression(a)?),
+        Part::Bubble => figure(bubble(a, &saved.bubble)?, "Bubble Plot"),
+        Part::Bias => Shown::Table(tables::bias(a, &bias(a)?)),
+        Part::LeaveOneOut => Shown::Table(tables::leave_one_out(a, &without_each(a)?)),
+        Part::Influence => Shown::Table(tables::influence(&without_each(a)?)),
     })
+}
+
+fn piece(p: &Project, piece: &Piece) -> Result<Shown> {
+    match piece {
+        Piece::Words { piece: Words::Heading, text } => Ok(Shown::Heading(text.clone())),
+        Piece::Words { piece: Words::Text, text } => Ok(Shown::Text(text.clone())),
+        Piece::Part { piece, analysis } => {
+            let (saved, a) = run(p, *analysis)?;
+            part(saved, &a, *piece)
+        }
+    }
 }
 
 /// The report's pieces as they will look. One that can't be made says why, and the others still show.
 pub fn preview(p: &Project) -> Value {
-    let show = |piece: &Piece| match part(p, piece) {
-        Ok(Part::Heading(t)) => json!({ "heading": t }),
-        Ok(Part::Text(t) | Part::Small(t)) => json!({ "text": t }),
-        Ok(Part::Table(t)) => json!({ "table": t }),
-        Ok(Part::Figure(plot, title)) => json!({ "plot": plot, "title": title }),
+    let show = |x: &Piece| match piece(p, x) {
+        Ok(Shown::Heading(t)) => json!({ "heading": t }),
+        Ok(Shown::Text(t) | Shown::Small(t)) => json!({ "text": t }),
+        Ok(Shown::Table(t)) => json!({ "table": t }),
+        Ok(Shown::Figure(plot, title)) => json!({ "plot": plot, "title": title }),
         Err(e) => json!({ "error": e }),
     };
     p.report.iter().map(show).collect()
@@ -119,10 +140,10 @@ pub fn report(p: &Project, path: &Path) -> Result<()> {
     if p.report.is_empty() {
         return Err("The report is empty. Add something to it first.".into());
     }
-    let mut parts = p.report.iter().map(|x| part(p, x)).collect::<Result<Vec<_>>>()?;
+    let mut parts = p.report.iter().map(|x| piece(p, x)).collect::<Result<Vec<_>>>()?;
     let used = |a: &&SavedAnalysis| p.report.iter().any(|x| x.analysis() == Some(a.id));
     for a in p.analyses.iter().filter(used) {
-        parts.push(Part::Small(format!("{}: {}", a.name.replace('*', ""), tables::settings_line(&run(p, a.id)?.1))));
+        parts.push(Shown::Small(format!("{}: {}", a.name.replace('*', ""), tables::settings_line(&run(p, a.id)?.1))));
     }
     write(path, &docx::document(&p.title, &parts)?)
 }

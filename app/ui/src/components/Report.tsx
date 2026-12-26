@@ -1,7 +1,7 @@
 // The report: chosen parts of the analyses and the person's own words, in order, saved as one Word document.
 
 import { useEffect, useState } from 'react';
-import { askPath, call, type AnalysisPart, type Piece, type Plot, type ProjectState, type TableData } from '../bridge';
+import { askPath, call, type AnalysisPart, type Piece, type Plot, type ProjectState, type SavedAnalysis, type TableData } from '../bridge';
 import { Icon } from './Icon';
 import { ApaTable, Marked } from './Marked';
 
@@ -13,6 +13,12 @@ const PARTS: [AnalysisPart, string][] = [
   ['studies', 'Table of effect sizes'],
   ['forest', 'Forest plot'],
   ['funnel', 'Funnel plot'],
+  ['subgroups', 'Subgroups'],
+  ['regression', 'Meta-regression'],
+  ['bubble', 'Bubble plot'],
+  ['bias', 'Publication bias'],
+  ['leave_one_out', 'Leaving one out'],
+  ['influence', 'Influence'],
 ];
 
 interface Props {
@@ -24,7 +30,13 @@ interface Props {
 }
 
 export function Report({ state, run, settled, say, onError }: Props) {
-  const { report, analyses, title } = state.project;
+  const { report, analyses, title, columns } = state.project;
+  // Only the parts an analysis has, going by its settings.
+  const has = (a: SavedAnalysis, part: AnalysisPart) => {
+    if (part === 'subgroups') return a.settings.subgroup !== null;
+    if (part === 'regression') return a.settings.moderators.length > 0;
+    return part !== 'bubble' || a.settings.moderators.some((m) => columns.find((c) => c.id === m)?.kind === 'number');
+  };
   const [shown, setShown] = useState<{ report: Piece[]; list: Shown[] }>({ report: [], list: [] });
 
   useEffect(() => {
@@ -79,7 +91,7 @@ export function Report({ state, run, settled, say, onError }: Props) {
             <option value="">Add from an analysis…</option>
             {analyses.map((a) => (
               <optgroup key={a.id} label={a.name}>
-                {PARTS.map(([id, label]) => (
+                {PARTS.filter(([id]) => has(a, id)).map(([id, label]) => (
                   <option key={id} value={`${id}/${a.id}`}>
                     {label}
                   </option>

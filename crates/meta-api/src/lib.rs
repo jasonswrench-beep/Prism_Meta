@@ -10,7 +10,7 @@ use meta_engine::analysis::label;
 use meta_engine::convert::{convert, Input};
 use meta_engine::effect::{effect, Missing, Scale};
 use meta_engine::project::{parse_number, Kind, Measure, Piece, Project, SavedAnalysis};
-use meta_engine::{files, handoff, import, Result};
+use meta_engine::{exchange, files, handoff, import, Result};
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -139,6 +139,11 @@ impl Session {
             report: Vec<Piece>,
         }
         #[derive(Deserialize)]
+        struct Sources {
+            path: PathBuf,
+            ids: Vec<String>,
+        }
+        #[derive(Deserialize)]
         struct On {
             scale: Scale,
         }
@@ -225,6 +230,7 @@ impl Session {
                 })?;
             }
             "results" => return output::results(self.project()?, args::<Id>(a)?.id),
+            "checks" => return output::checks(self.project()?, args::<Id>(a)?.id),
             "export" => {
                 let e: Export = args(a)?;
                 output::export(self.project()?, e.id, e.what, &e.path)?;
@@ -247,6 +253,11 @@ impl Session {
                 let i: Import = args(a)?;
                 let sheet = import::read(&i.path, i.sheet.as_deref(), i.header)?;
                 self.change(|p| import::add(p, &sheet, &i.map).map(|_| ()))?;
+            }
+            "sources_read" => return Ok(json!(exchange::open(self.project()?, &args::<At>(a)?.path)?)),
+            "sources_add" => {
+                let s: Sources = args(a)?;
+                self.change(|p| exchange::open(p, &s.path).and_then(|x| exchange::add(p, &x, &s.ids)))?;
             }
             "convert" => return Ok(json!(convert(&args::<Input>(a)?)?)),
             "undo" => {
@@ -304,6 +315,7 @@ impl Session {
         json!({
             "project": p,
             "problems": problems,
+            "citations": p.citations.iter().map(|c| json!({ "study": c.study, "about": c.about() })).collect::<Vec<_>>(),
             "more_statistics": p.more_statistics().iter().map(|(id, name)| json!({ "id": id, "name": name })).collect::<Vec<_>>(),
             "scales": Scale::of(p.measure).iter().map(|s| json!({ "id": s, "name": s.name() })).collect::<Vec<_>>(),
             "file": self.path.as_ref().and_then(|f| f.file_name()).map(|n| n.to_string_lossy()),
@@ -569,6 +581,39 @@ mod tests {
     }
 
     #[test]
+    fn moderators_and_checks_reach_the_screen_files_and_report() {
+        let dir = temp("moderators");
+        let mut s = started(None);
+        s.handle("add_moderator", json!({ "name": "Country", "kind": "text" })).unwrap();
+        s.handle("add_moderator", json!({ "name": "Year", "kind": "number" })).unwrap();
+        s.handle("paste", json!({ "row": 1, "col": "r", "text": ".3\t50\tUS\t2001\n.5\t160\tUK\t2010\n-.1\t40\tUS\t2004\n.4\t90\tUK\t2015\n.2\t70\tUS\t2019" })).unwrap();
+        let mut a = s.handle("add_analysis", json!({ "name": "Main" })).unwrap()["project"]["analyses"][0].clone();
+        let r = s.handle("results", json!({ "id": 1 })).unwrap();
+        assert!(r["subgroups"].is_null() && r["regression"].is_null() && r["bubble"].is_null());
+        a["settings"]["subgroup"] = json!("mod1");
+        a["settings"]["moderators"] = json!(["mod2"]);
+        s.handle("update_analysis", a).unwrap();
+        let r = s.handle("results", json!({ "id": 1 })).unwrap();
+        assert_eq!((r["subgroups"]["rows"].as_array().unwrap().len(), r["regression"]["rows"][1][0].clone()), (2, json!("Year")));
+        assert!(r["bubble"]["svg"].as_str().unwrap().starts_with("<svg"));
+        let c = s.handle("checks", json!({ "id": 1 })).unwrap();
+        assert_eq!((c["leave_one_out"]["rows"].as_array().unwrap().len(), c["influence"]["rows"].as_array().unwrap().len()), (6, 5));
+
+        for (what, file) in [("subgroups", "a.docx"), ("regression", "b.csv"), ("bubble", "c.png"), ("bias", "d.docx"), ("leave_one_out", "e.csv"), ("influence", "f.docx"), ("effects", "g.csv")] {
+            s.handle("export", json!({ "id": 1, "what": what, "path": dir.join(file) })).unwrap();
+            assert!(dir.join(file).metadata().unwrap().len() > 100, "{file}");
+        }
+        assert!(s.handle("export", json!({ "id": 1, "what": "bubble", "path": dir.join("c.csv") })).is_err());
+        let report = ["subgroups", "regression", "bubble", "bias", "leave_one_out", "influence"].map(|p| json!({ "piece": p, "analysis": 1 }));
+        s.handle("set_report", json!({ "report": report })).unwrap();
+        assert!(s.handle("report_preview", Value::Null).unwrap().as_array().unwrap().iter().all(|p| p.get("error").is_none()));
+        s.handle("save", json!({ "path": dir.join("p.pmeta") })).unwrap();
+        s.handle("open", json!({ "path": dir.join("p.pmeta") })).unwrap();
+        assert_eq!(s.handle("state", Value::Null).unwrap()["project"]["report"][2], json!({ "piece": "bubble", "analysis": 1 }));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn unsaved_work_is_recovered_after_a_crash() {
         let dir = temp("recovery");
         let mut s = started(Some(dir.clone()));
@@ -613,5 +658,23 @@ mod tests {
         let st = s.handle("open", json!({ "path": example })).unwrap();
         assert_eq!((st["dirty"].clone(), st["file"].clone()), (json!(true), Value::Null));
         assert_eq!(st["project"]["rows"][0]["cells"]["study"], "Example Study A");
+    }
+
+    #[test]
+    fn studies_from_the_reference_manager_are_linked_in_one_step() {
+        let dir = temp("exchange");
+        let path = dir.join("prism-exchange.json");
+        let source = |id: &str, family: &str| json!({ "id": id, "citekey": "", "inclusion": "included", "csl": { "id": id, "type": "book", "title": "T", "author": [{ "family": family }], "issued": { "date-parts": [[2020]] } } });
+        let file = json!({ "manifest": { "format": "prism-family-exchange", "version": "1.1", "library_id": "L" }, "sources": [source("1", "Okafor"), source("2", "Novak")], "excerpts": [] });
+        std::fs::write(&path, file.to_string()).unwrap();
+        let mut s = started(None);
+        let look = s.handle("sources_read", json!({ "path": path })).unwrap();
+        assert_eq!((look["sources"][1]["citation"]["study"].as_str(), look["sources"][1]["standing"].as_str()), (Some("Novak (2020)"), Some("new")));
+        let st = s.handle("sources_add", json!({ "path": path, "ids": ["2"] })).unwrap();
+        assert_eq!(st["citations"], json!([{ "study": "Novak (2020)", "about": "Novak. 2020. T" }]));
+        let saved = dir.join("p.pmeta");
+        s.handle("save", json!({ "path": saved })).unwrap();
+        assert_eq!(s.handle("open", json!({ "path": saved })).unwrap()["citations"], st["citations"]);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

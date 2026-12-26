@@ -10,6 +10,7 @@ import { MenuBar, type Menu } from './components/MenuBar';
 import { Modal } from './components/Modal';
 import { MEASURES, ModeratorDialog, NewProjectDialog, UnsavedDialog, type SaveAnswer } from './components/ProjectDialogs';
 import { Report } from './components/Report';
+import { SourcesDialog } from './components/SourcesDialog';
 import { StudyTable } from './components/StudyTable';
 
 type Screen = 'home' | 'studies' | 'analyses' | 'report';
@@ -111,7 +112,13 @@ export function App() {
   const pickImport = useCallback(async () => {
     setScreen('studies');
     await settled();
-    setImporting(await askPath('open', '', [{ name: 'Study data', extensions: ['csv', 'tsv', 'txt', 'xlsx', 'xlsm'] }]));
+    setImporting(await askPath('open', '', [{ name: 'Study data', extensions: ['csv', 'tsv', 'txt', 'xlsx', 'xlsm', 'json'] }]));
+  }, [settled]);
+
+  const pickSources = useCallback(async () => {
+    setScreen('studies');
+    await settled();
+    setImporting(await askPath('open', '', [{ name: 'Exchange file from Prism Reference Manager', extensions: ['json'] }]));
   }, [settled]);
 
   const addAnalysis = useCallback(async () => {
@@ -203,6 +210,7 @@ export function App() {
       label: 'Studies',
       items: [
         { label: 'Import from CSV or Excel…', onSelect: need(pickImport) },
+        { label: 'Import from Prism Reference Manager…', onSelect: need(pickSources) },
         '-',
         { label: 'Add 10 rows', onSelect: need(() => (setScreen('studies'), run('add_rows', { count: 10 }))) },
         { label: 'Add moderator…', onSelect: need(() => (setScreen('studies'), setDialog('moderator'))) },
@@ -325,7 +333,19 @@ export function App() {
         />
       )}
       {dialog === 'convert' && <ConvertDialog onClose={() => setDialog(null)} />}
-      {importing !== null && (
+      {importing !== null && /\.json$/i.test(importing) && (
+        <SourcesDialog
+          path={importing}
+          onError={setError}
+          onClose={() => setImporting(null)}
+          onImport={async (ids) => {
+            if (!(await run('sources_add', { path: importing, ids }))) return;
+            setImporting(null);
+            setToast(`${ids.length} ${ids.length === 1 ? 'study' : 'studies'} imported.`);
+          }}
+        />
+      )}
+      {importing !== null && !/\.json$/i.test(importing) && (
         <ImportDialog
           path={importing}
           onError={setError}

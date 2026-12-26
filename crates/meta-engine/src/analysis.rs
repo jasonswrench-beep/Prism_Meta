@@ -8,7 +8,8 @@ use serde::{Deserialize, Serialize};
 use crate::effect::{effect, Effect, Missing, Scale};
 use crate::linalg::Mat;
 use crate::model::{fit, tau2_ci, Method};
-use crate::project::Project;
+use crate::moderators::{regression, subgroups, Codes, Moderator, Regression, Subgroups};
+use crate::project::{parse_number, Column, Kind, Project, Role, Row};
 use crate::Result;
 
 /// Everything that decides an analysis, so that saving it is enough to run it again.
@@ -28,11 +29,20 @@ pub struct Settings {
     /// Rows the person left out of this analysis.
     #[serde(default)]
     pub left_out: Vec<u64>,
+    /// The column whose values make the subgroups.
+    #[serde(default)]
+    pub subgroup: Option<String>,
+    /// Gives each subgroup its own τ² instead of one they share.
+    #[serde(default)]
+    pub separate_tau2: bool,
+    /// The columns in the meta-regression.
+    #[serde(default)]
+    pub moderators: Vec<String>,
 }
 
 impl Settings {
     pub fn new(scale: Scale) -> Settings {
-        Settings { scale, method: Method::default(), knapp_hartung: false, level: level(), outcome: None, left_out: vec![] }
+        Settings { scale, method: Method::default(), knapp_hartung: false, level: level(), outcome: None, left_out: vec![], subgroup: None, separate_tau2: false, moderators: vec![] }
     }
 }
 
@@ -107,6 +117,8 @@ pub struct Analysis {
     pub statistic_df: Option<f64>,
     pub p: f64,
     pub heterogeneity: Heterogeneity,
+    pub subgroups: Option<Subgroups>,
+    pub regression: Option<Regression>,
     pub studies: Vec<Study>,
     pub skipped: Vec<Skipped>,
     /// What the person should know before relying on the result.
@@ -131,6 +143,7 @@ pub fn analyze(project: &Project, settings: &Settings) -> Result<Analysis> {
     if settings.knapp_hartung && !random {
         return Err("The Knapp-Hartung adjustment is for random-effects models.".into());
     }
+    let by = settings.subgroup.iter().chain(&settings.moderators).map(|id| column(project, id)).collect::<Result<Vec<_>>>()?;
     let (mut used, mut skipped) = (Vec::new(), Vec::new());
     for r in &project.rows {
         let mut skip = |why: String, by_choice| skipped.push(Skipped { row: r.id, label: label(project, r.id), why, by_choice });
@@ -142,7 +155,11 @@ pub fn analyze(project: &Project, settings: &Settings) -> Result<Analysis> {
             continue;
         }
         match effect(r, project.measure, scale) {
-            Ok(e) => used.push((r, e)),
+            // Every part of an analysis uses the same effect sizes, so one without a code is in none of them.
+            Ok(e) => match by.iter().find_map(|c| missing_code(r, c)) {
+                Some(why) => skip(why, false),
+                None => used.push((r, e)),
+            },
             Err(Missing::Empty) => {
                 // A row with only a study name is a study waiting for its numbers; an empty row is nothing.
                 if r.cells.contains_key("study") {
@@ -181,6 +198,21 @@ pub fn analyze(project: &Project, settings: &Settings) -> Result<Analysis> {
         let along = |g: &dyn Fn(f64) -> f64| Interval { estimate: g(f.tau2), lower: g(lo), upper: g(hi) };
         RandomPart { tau2: along(&|t| t), tau: along(&f64::sqrt), i2: along(&i2), h2: along(&h2), prediction: around(crit * (se * se + f.tau2).sqrt()) }
     });
+    let codes = |id: &String| -> Result<Moderator> {
+        let c = column(project, id)?;
+        let texts = || used.iter().map(|(r, _)| r.cells.get(id).cloned().unwrap_or_default());
+        let codes = match c.kind {
+            Kind::Number => Codes::Number(texts().filter_map(|t| parse_number(&t)).collect()),
+            Kind::Text => Codes::Text(texts().collect()),
+        };
+        Ok(Moderator { id: id.clone(), name: c.name.clone(), codes })
+    };
+    // Moderators that can't be used leave the rest of the analysis as it is, with the reason beside it.
+    let mut problems = Vec::new();
+    let subgroups = settings.subgroup.as_ref().map(codes).transpose()?.and_then(|m| subgroups(&y, &v, settings, &m).map_err(|e| problems.push(e)).ok());
+    let moderators = settings.moderators.iter().map(codes).collect::<Result<Vec<_>>>()?;
+    let regression = if moderators.is_empty() { None } else { regression(&y, &v, settings, &moderators, f.tau2).map_err(|e| problems.push(e)).ok() };
+
     let report = |i: Interval| Interval { estimate: scale.reported(i.estimate), lower: scale.reported(i.lower), upper: scale.reported(i.upper) };
 
     let sum_w: f64 = f.w.iter().sum();
@@ -204,10 +236,26 @@ pub fn analyze(project: &Project, settings: &Settings) -> Result<Analysis> {
         statistic_df: settings.knapp_hartung.then_some(f.df),
         p,
         heterogeneity: Heterogeneity { q: f.qe, df: f.df, p: chisq_sf(f.qe, f.df), i2: f.i2, h2: f.h2, random: part },
-        warnings: warnings(&studies),
+        warnings: warnings(&studies).into_iter().chain(problems).collect(),
+        subgroups,
+        regression,
         studies,
         skipped,
     })
+}
+
+/// A column effect sizes can be grouped or compared by.
+fn column<'a>(project: &'a Project, id: &str) -> Result<&'a Column> {
+    let c = project.columns.iter().find(|c| c.id == id && (c.role == Role::Moderator || (c.role == Role::Label && c.id != "study")));
+    c.ok_or_else(|| "A moderator in this analysis is no longer in the study table.".into())
+}
+
+fn missing_code(r: &Row, c: &Column) -> Option<String> {
+    match r.cells.get(&c.id) {
+        None => Some(format!("It has no value for {}.", c.name)),
+        Some(t) if c.kind == Kind::Number && parse_number(t).is_none() => Some(format!("Its value for {} isn't a number.", c.name)),
+        Some(_) => None,
+    }
 }
 
 fn warnings(studies: &[Study]) -> Vec<String> {

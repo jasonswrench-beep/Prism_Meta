@@ -10,7 +10,7 @@ use crate::project::Project;
 use crate::Result;
 
 const FORMAT: &str = "prism-meta-project";
-const VERSION: u32 = 3;
+const VERSION: u32 = 4;
 
 #[derive(Serialize)]
 struct Out<'a> {
