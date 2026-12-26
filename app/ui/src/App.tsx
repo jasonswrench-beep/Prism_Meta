@@ -2,10 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import banner from './assets/prism-meta-banner.webp';
 import logo from './assets/PrismMeta.svg';
 import { askPath, call, onCloseRequest, openedWith, type ProjectState } from './bridge';
+import { Analyses } from './components/Analyses';
+import { ConvertDialog } from './components/ConvertDialog';
 import { Icon, type IconName } from './components/Icon';
+import { ImportDialog } from './components/ImportDialog';
 import { MenuBar, type Menu } from './components/MenuBar';
 import { Modal } from './components/Modal';
 import { MEASURES, ModeratorDialog, NewProjectDialog, UnsavedDialog, type SaveAnswer } from './components/ProjectDialogs';
+import { Report } from './components/Report';
 import { StudyTable } from './components/StudyTable';
 
 type Screen = 'home' | 'studies' | 'analyses' | 'report';
@@ -22,7 +26,9 @@ const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 export function App() {
   const [state, setState] = useState<ProjectState | null>(null);
   const [screen, setScreen] = useState<Screen>('home');
-  const [dialog, setDialog] = useState<'new' | 'moderator' | 'about' | null>(null);
+  const [dialog, setDialog] = useState<'new' | 'moderator' | 'convert' | 'about' | null>(null);
+  const [importing, setImporting] = useState<string | null>(null);
+  const [analysis, setAnalysis] = useState<number | null>(null);
   const [asking, setAsking] = useState<{ answer: (a: SaveAnswer) => void } | null>(null);
   const [recovery, setRecovery] = useState<string | null>(null);
   const [recent, setRecent] = useState<string[]>([]);
@@ -101,6 +107,20 @@ export function App() {
   const startNew = useCallback(async () => {
     if (await okToLeave()) setDialog('new');
   }, [okToLeave]);
+
+  const pickImport = useCallback(async () => {
+    setScreen('studies');
+    await settled();
+    setImporting(await askPath('open', '', [{ name: 'Study data', extensions: ['csv', 'tsv', 'txt', 'xlsx', 'xlsm'] }]));
+  }, [settled]);
+
+  const addAnalysis = useCallback(async () => {
+    setScreen('analyses');
+    await settled();
+    if (!(await run('add_analysis', { name: '' }))) return;
+    const now = await call('state');
+    setAnalysis(now?.project.analyses.at(-1)?.id ?? null);
+  }, [run, settled]);
 
   // At the start: offer work left by a crash first, because opening another file would replace that copy.
   const startFile = useRef<string | null>(null);
@@ -182,8 +202,18 @@ export function App() {
     {
       label: 'Studies',
       items: [
+        { label: 'Import from CSV or Excel…', onSelect: need(pickImport) },
+        '-',
         { label: 'Add 10 rows', onSelect: need(() => (setScreen('studies'), run('add_rows', { count: 10 }))) },
         { label: 'Add moderator…', onSelect: need(() => (setScreen('studies'), setDialog('moderator'))) },
+      ],
+    },
+    {
+      label: 'Analyses',
+      items: [
+        { label: 'New analysis', onSelect: need(addAnalysis) },
+        '-',
+        { label: 'Effect size calculator…', onSelect: () => setDialog('convert') },
       ],
     },
     { label: 'Help', items: [{ label: 'About Prism Meta', onSelect: () => setDialog('about') }] },
@@ -253,19 +283,9 @@ export function App() {
                 )}
               </div>
             )}
-            {screen === 'studies' && state && <StudyTable state={state} run={run} onAddModerator={() => setDialog('moderator')} />}
-            {screen === 'analyses' && state && (
-              <div className="empty-state">
-                <h2>No analyses yet</h2>
-                <p className="muted">This early version keeps your study table. Models, forest plots and funnel plots come next.</p>
-              </div>
-            )}
-            {screen === 'report' && state && (
-              <div className="empty-state">
-                <h2>Nothing to report yet</h2>
-                <p className="muted">Tables and plots from your analyses will be collected here, ready for Word.</p>
-              </div>
-            )}
+            {screen === 'studies' && state && <StudyTable state={state} run={run} onAddModerator={() => setDialog('moderator')} onImport={pickImport} />}
+            {screen === 'analyses' && state && <Analyses state={state} run={run} chosen={analysis} onChoose={setAnalysis} onAdd={addAnalysis} say={setToast} onError={setError} />}
+            {screen === 'report' && state && <Report state={state} run={run} settled={settled} say={setToast} onError={setError} />}
           </div>
         </main>
       </div>
@@ -304,6 +324,19 @@ export function App() {
           }}
         />
       )}
+      {dialog === 'convert' && <ConvertDialog onClose={() => setDialog(null)} />}
+      {importing !== null && (
+        <ImportDialog
+          path={importing}
+          onError={setError}
+          onClose={() => setImporting(null)}
+          onImport={async (args, rows) => {
+            if (!(await run('import', args))) return;
+            setImporting(null);
+            setToast(`${rows} ${rows === 1 ? 'row' : 'rows'} imported.`);
+          }}
+        />
+      )}
       {dialog === 'about' && (
         <Modal
           title="About Prism Meta"
@@ -314,7 +347,7 @@ export function App() {
             </button>
           }
         >
-          <p>Version {__APP_VERSION__}, an early build. The calculations have no screen yet. Part of the PrismOpenResearch suite.</p>
+          <p>Version {__APP_VERSION__}, an early build. Part of the PrismOpenResearch suite.</p>
           <p className="muted">Apache License 2.0.</p>
         </Modal>
       )}

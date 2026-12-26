@@ -16,3 +16,12 @@ serde = { version = "1", features = ["derive"] }
 # float_roundtrip: every number in a project reads back as exactly the number saved.
 serde_json = { version = "1", features = ["float_roundtrip"] }
 tiny_http = "0.12"
+# Importing data. calamine reads .xlsx; encoding_rs reads text files that aren't UTF-8.
+calamine = "0.41"
+csv = "1.4"
+encoding_rs = "0.8"
+# Writing .docx, which is a zip of XML parts.
+zip = { version = "9.5", default-features = false, features = ["deflate"] }
+# Plots as PNG and PDF. resvg is held at the version svg2pdf uses, so there is one copy of the SVG reader.
+resvg = "0.45"
+svg2pdf = "0.13"

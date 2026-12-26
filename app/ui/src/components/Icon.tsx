@@ -15,6 +15,10 @@ const P = {
   warn: 'M12 3l9.5 17h-19z M12 10v4 M12 17v.5',
   minus: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M8 12h8',
   chart: 'M4 20V4 M4 20h16 M8 16v-4 M12 16V8 M16 16v-6',
+  up: 'M12 19V5 M6 11l6-6 6 6',
+  down: 'M12 5v14 M6 13l6 6 6-6',
+  copy: 'M9 9h11v12H9z M5 15H4V3h11v2',
+  calculator: 'M6 3h12v18H6z M9 7h6 M9 12h.5 M12 12h.5 M15 12h.5 M9 16h.5 M12 16h.5 M15 16h.5',
   file: 'M14 3H6v18h12V7z M14 3v4h4',
 };
 

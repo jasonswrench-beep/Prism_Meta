@@ -1,14 +1,16 @@
 //! The command layer: the interface sends a command name and JSON arguments, and gets JSON or a plain sentence back.
 //! The desktop window and the browser test server both go through `Session::handle`, so what is tested is what ships.
 
+mod output;
+
 use std::fs::File;
 use std::path::{Path, PathBuf};
 
-use meta_engine::analysis::{analyze, label, Settings};
+use meta_engine::analysis::label;
 use meta_engine::convert::{convert, Input};
 use meta_engine::effect::{effect, Missing, Scale};
-use meta_engine::project::{parse_number, Kind, Measure, Project};
-use meta_engine::{files, handoff, Result};
+use meta_engine::project::{parse_number, Kind, Measure, Piece, Project, SavedAnalysis};
+use meta_engine::{files, handoff, import, Result};
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -55,6 +57,16 @@ struct Edit {
     row: u64,
     col: String,
     text: String,
+}
+
+#[derive(Deserialize)]
+struct Import {
+    path: PathBuf,
+    sheet: Option<String>,
+    header: bool,
+    /// Where each file column goes. Only needed to import, not to look.
+    #[serde(default)]
+    map: Vec<import::Target>,
 }
 
 fn args<T: DeserializeOwned>(v: Value) -> Result<T> {
@@ -107,6 +119,24 @@ impl Session {
         #[derive(Deserialize)]
         struct Col {
             col: String,
+        }
+        #[derive(Deserialize)]
+        struct Name {
+            name: String,
+        }
+        #[derive(Deserialize)]
+        struct Id {
+            id: u32,
+        }
+        #[derive(Deserialize)]
+        struct Export {
+            id: u32,
+            what: output::What,
+            path: PathBuf,
+        }
+        #[derive(Deserialize)]
+        struct Report {
+            report: Vec<Piece>,
         }
         #[derive(Deserialize)]
         struct On {
@@ -172,7 +202,52 @@ impl Session {
                 self.change(|p| p.add_statistic(&c.col))?;
             }
             "effects" => return effects(self.project()?, args::<On>(a)?.scale),
-            "analyze" => return Ok(json!(analyze(self.project()?, &args::<Settings>(a)?)?)),
+            "add_analysis" => {
+                let n: Name = args(a)?;
+                self.change(|p| {
+                    p.add_analysis(&n.name);
+                    Ok(())
+                })?;
+            }
+            "update_analysis" => {
+                let new: SavedAnalysis = args(a)?;
+                self.change(|p| {
+                    let old = p.analyses.iter_mut().find(|x| x.id == new.id).ok_or("That analysis is no longer in the project.")?;
+                    *old = new;
+                    Ok(())
+                })?;
+            }
+            "delete_analysis" => {
+                let i: Id = args(a)?;
+                self.change(|p| {
+                    p.delete_analysis(i.id);
+                    Ok(())
+                })?;
+            }
+            "results" => return output::results(self.project()?, args::<Id>(a)?.id),
+            "export" => {
+                let e: Export = args(a)?;
+                output::export(self.project()?, e.id, e.what, &e.path)?;
+                return Ok(Value::Null);
+            }
+            "set_report" => {
+                let r: Report = args(a)?;
+                self.change(|p| {
+                    p.report = r.report;
+                    p.check()
+                })?;
+            }
+            "report_preview" => return Ok(output::preview(self.project()?)),
+            "export_report" => {
+                output::report(self.project()?, &args::<At>(a)?.path)?;
+                return Ok(Value::Null);
+            }
+            "import_read" => return import_read(self.project()?, &args::<Import>(a)?),
+            "import" => {
+                let i: Import = args(a)?;
+                let sheet = import::read(&i.path, i.sheet.as_deref(), i.header)?;
+                self.change(|p| import::add(p, &sheet, &i.map).map(|_| ()))?;
+            }
             "convert" => return Ok(json!(convert(&args::<Input>(a)?)?)),
             "undo" => {
                 if let (Some(before), Some(now)) = (self.undo.pop(), self.project.as_mut()) {
@@ -328,6 +403,23 @@ impl Session {
     }
 }
 
+/// What a file holds, and where its columns would go, for the person to confirm.
+fn import_read(p: &Project, i: &Import) -> Result<Value> {
+    let s = import::read(&i.path, i.sheet.as_deref(), i.header)?;
+    let columns: Vec<Value> = s
+        .names
+        .iter()
+        .zip(import::guess(p, &s))
+        .enumerate()
+        .map(|(c, (name, to))| {
+            let sample: Vec<&str> = s.rows.iter().map(|r| r[c].as_str()).filter(|t| !t.is_empty()).take(3).collect();
+            json!({ "name": name, "sample": sample, "to": to, "numeric": import::numeric(&s, c) })
+        })
+        .collect();
+    let choices: Vec<Value> = import::choices(p).into_iter().map(|(id, name, role)| json!({ "id": id, "name": name, "role": role })).collect();
+    Ok(json!({ "sheets": s.sheets, "sheet": s.sheet, "rows": s.rows.len(), "notes": s.notes, "columns": columns, "choices": choices }))
+}
+
 /// Every row's effect size on a scale, or why it has none. Rows with nothing entered are left out.
 fn effects(p: &Project, scale: Scale) -> Result<Value> {
     if !Scale::of(p.measure).contains(&scale) {
@@ -411,17 +503,69 @@ mod tests {
     #[test]
     fn effect_sizes_and_the_analysis_come_from_the_table() {
         let mut s = started(None);
-        assert!(s.handle("analyze", json!({ "scale": "fisher_z" })).unwrap_err().contains("at least 2"));
+        let st = s.handle("add_analysis", json!({ "name": "" })).unwrap();
+        assert_eq!(st["project"]["analyses"][0]["name"], "Analysis 1");
+        assert!(s.handle("results", json!({ "id": 1 })).unwrap_err().contains("at least 2"));
         let st = s.handle("add_statistic", json!({ "col": "t" })).unwrap();
         assert!(!st["more_statistics"].to_string().contains("\"t\""));
         s.handle("paste", json!({ "row": 1, "col": "r", "text": ".2\t50\n.4\t80\n\t60\t2.5\n.3" })).unwrap();
         let e = s.handle("effects", json!({ "scale": "fisher_z" })).unwrap();
         assert_eq!(e[2]["effect"]["from"], "t and N");
         assert_eq!(e[3], json!({ "row": 4, "label": "Row 4", "why": "Still needs N." }));
-        let a = s.handle("analyze", json!({ "scale": "fisher_z" })).unwrap();
+        let r = s.handle("results", json!({ "id": 1 })).unwrap();
+        let a = &r["analysis"];
+        assert!(r["forest"]["svg"].as_str().unwrap().starts_with("<svg"));
         assert_eq!((a["settings"]["method"].clone(), a["studies"].as_array().unwrap().len(), a["skipped"].as_array().unwrap().len()), (json!("reml"), 3, 1));
         assert!(s.handle("effects", json!({ "scale": "hedges_g" })).is_err());
         assert_eq!(s.handle("convert", json!({ "from": "d", "value": 0.0 })).unwrap()[0]["value"], 0.0);
+    }
+
+    #[test]
+    fn plots_tables_and_the_report_are_saved_as_files() {
+        let dir = temp("export");
+        let mut s = started(None);
+        s.handle("add_analysis", json!({ "name": "Main" })).unwrap();
+        s.handle("paste", json!({ "row": 1, "col": "r", "text": ".2\t50\n.4\t80\n.1\t60" })).unwrap();
+        for (what, name, start) in [
+            ("forest", "a.png", &b"\x89PNG"[..]),
+            ("forest", "a.svg", b"<svg"),
+            ("funnel", "b.pdf", b"%PDF"),
+            ("summary", "c.docx", b"PK"),
+            ("studies", "d.csv", b"\xEF\xBB\xBFStudy"),
+            ("effects", "e.csv", b"\xEF\xBB\xBFstudy"),
+        ] {
+            let path = dir.join(name);
+            s.handle("export", json!({ "id": 1, "what": what, "path": path })).unwrap();
+            assert!(std::fs::read(&path).unwrap().starts_with(start), "{name}");
+        }
+        assert!(s.handle("export", json!({ "id": 1, "what": "forest", "path": dir.join("a.gif") })).is_err());
+        let path = dir.join("report.docx");
+        assert!(s.handle("export_report", json!({ "path": path })).unwrap_err().contains("empty"));
+        let pieces = json!([{ "piece": "heading", "text": "Results" }, { "piece": "paragraph", "analysis": 1 }, { "piece": "forest", "analysis": 1 }]);
+        assert!(s.handle("set_report", json!({ "report": [{ "piece": "forest", "analysis": 9 }] })).is_err());
+        s.handle("set_report", json!({ "report": pieces })).unwrap();
+        assert_eq!(s.handle("report_preview", Value::Null).unwrap()[0]["heading"], "Results");
+        s.handle("export_report", json!({ "path": path })).unwrap();
+        assert!(std::fs::read(&path).unwrap().starts_with(b"PK"));
+        // A report's parts go with their analysis, and undo brings both back.
+        assert_eq!(s.handle("delete_analysis", json!({ "id": 1 })).unwrap()["project"]["report"].as_array().unwrap().len(), 1);
+        assert_eq!(s.handle("undo", Value::Null).unwrap()["project"]["report"].as_array().unwrap().len(), 3);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_file_is_looked_at_and_then_imported_as_one_step() {
+        let dir = temp("import");
+        let path = dir.join("s.csv");
+        std::fs::write(&path, "Study,r,N,Year\nA,.3,50,2001\nB,.4,60,2010\n").unwrap();
+        let mut s = started(None);
+        let look = s.handle("import_read", json!({ "path": path, "sheet": null, "header": true })).unwrap();
+        assert_eq!((look["rows"].clone(), look["columns"][1]["to"].clone(), look["columns"][3]["numeric"].clone()), (json!(2), json!({ "column": "r" }), json!(true)));
+        let map = json!([{ "column": "study" }, { "column": "r" }, { "column": "n" }, { "moderator": "number" }]);
+        let st = s.handle("import", json!({ "path": path, "sheet": null, "header": true, "map": map })).unwrap();
+        assert_eq!(st["project"]["rows"][1]["cells"], json!({ "study": "B", "r": ".4", "n": "60", "mod1": "2010" }));
+        assert_eq!(s.handle("undo", Value::Null).unwrap()["can_undo"], false);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
