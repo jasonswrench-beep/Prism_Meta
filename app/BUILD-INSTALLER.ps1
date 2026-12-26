@@ -43,7 +43,7 @@ function Get-BuildCommit {
     git -C $root rev-parse HEAD
 }
 $commit = Get-BuildCommit
-$source = if ($Test) { "a test build of version $version, commit $commit" } else { "tag v$version, commit $commit" }
+$source = if ($Test) { "commit $commit, a test build of version $version" } else { "tag v$version, commit $commit" }
 "Building from $source"
 
 foreach ($f in 'Cargo.toml', 'app\src-tauri\Cargo.toml') {
@@ -102,7 +102,8 @@ if ($Sign) {
     if ($LASTEXITCODE) { throw 'the installer was built, but it is not signed as it should be (see above)' }
 }
 $hash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLower()
-"$hash *$(Split-Path -Leaf $setup)" | Out-File -Encoding ascii "$setup.sha256.txt"
+# One line ending in a plain line feed, so sha256sum -c can read it.
+[IO.File]::WriteAllText("$setup.sha256.txt", "$hash *$(Split-Path -Leaf $setup)`n", (New-Object Text.UTF8Encoding($false)))
 "Built from $source" | Out-File -Encoding ascii "$setup.source.txt"
 "Built $setup"
 "SHA-256 $hash"
