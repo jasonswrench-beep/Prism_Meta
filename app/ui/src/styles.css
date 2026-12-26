@@ -157,8 +157,68 @@ table.studies{border-collapse:separate;border-spacing:0;font-size:13px;width:100
 .studies td input[aria-invalid]{outline:2px dashed #C0304E;outline-offset:-2px;background:#FDECEF}
 .studies td:last-child{text-align:center;width:36px}
 
+.studies td.effect,.studies th.effect{padding:0 10px;text-align:right;background:#FCFBFF}
+.studies .effect{position:sticky;right:36px;z-index:1;border-left:1px solid var(--line)}
+.studies thead .effect{z-index:3}
+.studies td:last-child,.studies thead th:last-child{position:sticky;right:0;background:#fff;z-index:1}
+.studies thead th:last-child{z-index:3;min-width:36px;background:#FAF9FE}
+.gridwrap .gridbar select{width:150px}
+.studies td.effect{font-feature-settings:"tnum" 1}
+.studies td.effect svg{width:14px;height:14px;margin-left:4px;vertical-align:-2px;color:var(--c2)}
+.studies td.needs{color:var(--warn-ink);text-align:left}
+select{border:1px solid var(--line);border-radius:8px;padding:7px 10px;background:#fff;max-width:100%}
+.studies th select{padding:2px 4px;font-weight:600}
+textarea.textinput{resize:vertical}
+.btn.small{padding:4px 10px;font-size:13px}
+.importopts,.fields{display:flex;gap:16px;flex-wrap:wrap;align-items:end}
+.fields .num{width:110px}
+table.mapping{border-collapse:collapse;width:100%;font-size:13px}
+.mapping th,.mapping td{text-align:left;padding:6px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+.mapping td.num{text-align:right}
+.mapping thead th{color:var(--muted);font-weight:600}
+.mapping tbody th{font-weight:600}
+.mapping small{display:block}
+.used{font-feature-settings:"tnum" 1}
+.used input{accent-color:var(--accent)}
+.problem{color:var(--warn-ink)}
+
+.analyses{display:grid;grid-template-columns:290px minmax(0,1fr);gap:16px;align-items:start}
+.setup{padding:14px;display:grid;gap:12px;position:sticky;top:0;max-height:calc(100vh - 165px);overflow:auto}
+.setup select{width:100%}
+.setup fieldset{border:0;margin:0;padding:0;display:grid;gap:6px}
+.picker{display:flex;gap:4px;align-items:center}
+.picker select{font-weight:600}
+.check{display:flex;gap:8px;align-items:flex-start}
+.check input{margin:3px 0 0;accent-color:var(--accent);flex:none}
+.check small{display:block;color:var(--muted)}
+.setup details{border-top:1px solid var(--line);padding-top:10px}
+.setup details>:not(summary){margin-top:10px}
+.setup details>label:not(.check){display:block}
+.setup summary{font-weight:600;cursor:pointer}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end}
+.results,.column,.report{display:grid;gap:14px;grid-template-columns:minmax(0,1fr);align-content:start}
+.columns{display:grid;gap:14px;grid-template-columns:minmax(0,2fr) minmax(0,3fr)}
+@media (max-width:1250px){.columns{grid-template-columns:minmax(0,1fr)}}
+.part{padding:14px 16px}
+.part>header{display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap}
+.plot{overflow-x:auto}
+.plot svg{display:block;max-width:100%;height:auto;margin:0 auto}
+.part p{margin:8px 0 0}
+.paragraph{line-height:1.7;white-space:pre-line;user-select:text}
+.report{max-width:900px;margin:0 auto}
+.apa{margin:0;overflow-x:auto}
+.apa table{border-collapse:collapse;width:100%;font-size:13px;font-feature-settings:"tnum" 1}
+.apa caption{text-align:left;font-style:italic;padding-bottom:6px}
+.apa thead th{border-top:1.5px solid var(--ink);border-bottom:1px solid var(--ink);font-weight:500}
+.apa th,.apa td{padding:4px 8px;text-align:center}
+.apa tr>:first-child{text-align:left}
+.apa td{white-space:nowrap}
+.apa tbody th{font-weight:400}
+.apa tbody tr:last-child>*{border-bottom:1.5px solid var(--ink)}
+.apa figcaption{font-size:12.5px;color:var(--muted);margin-top:6px}
+
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 @media (forced-colors:active){
-  .btn,.tile,.iconbtn,.menubar button,.rail button,.textinput,.studies input{border:1px solid ButtonText}
+  .btn,.tile,.iconbtn,.menubar button,.rail button,.textinput,select,.studies input{border:1px solid ButtonText}
   .callout,.toast,.card,.dialog,.menu{border:1px solid CanvasText}
 }

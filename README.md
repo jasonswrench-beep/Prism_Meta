@@ -2,11 +2,21 @@
 
 # Prism Meta
 
-A desktop program for meta-analysis. It will combine effect sizes from many studies into a summary estimate, explain the
-differences between studies, and draw forest and funnel plots. Part of the PrismOpenResearch suite.
+A desktop program for meta-analysis. It combines effect sizes from many studies into a summary estimate and draws
+forest and funnel plots. Part of the PrismOpenResearch suite.
 
-> **Status: early build.** You can start, save and reopen projects and fill in the study table. The
-> calculations are built and [checked against R's metafor](docs/validation.md), but have no screen yet.
+> **Status: early build, not yet released or tried on Windows.** The results are
+> [checked against R's metafor](docs/validation.md).
+
+What it does now:
+
+- A study table with a row for each effect size. Studies can report different statistics, and each row shows its effect
+  size or what it still needs
+- Import from CSV and Excel
+- Fixed and random-effects models, with heterogeneity and prediction intervals. Each analysis keeps its settings
+- Forest and funnel plots, saved as PNG, PDF or SVG
+- Tables in APA style, a results paragraph, and a report saved as a Word document
+- A calculator that converts among effect sizes
 
 ## Build and run
 
@@ -30,8 +40,8 @@ Test with `cargo test` and `npm --prefix app/ui run typecheck`.
 
 | Path | Contents |
 |---|---|
-| `crates/meta-engine` | Projects, files and the calculations |
-| `crates/meta-api` | The commands the interface can call: open, save, edit, undo, recover, analyze, convert |
+| `crates/meta-engine` | Projects, files, calculations, plots and reports |
+| `crates/meta-api` | The commands the interface can call: open, save, edit, import, analyze, export |
 | `crates/meta-cli` | `prism-meta-dev`, the browser test server |
 | `app/src-tauri` | The desktop window and the Windows installer's settings |
 | `app/ui` | The interface, in React and TypeScript |

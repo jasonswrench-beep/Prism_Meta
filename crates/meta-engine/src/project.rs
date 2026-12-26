@@ -7,6 +7,9 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::analysis::Settings;
+use crate::effect::Scale;
+use crate::plots::{ForestLook, FunnelLook};
 use crate::Result;
 
 /// What each row's statistics are, which decides the project's starting columns.
@@ -70,6 +73,46 @@ pub struct Project {
     pub measure: Measure,
     pub columns: Vec<Column>,
     pub rows: Vec<Row>,
+    #[serde(default)]
+    pub analyses: Vec<SavedAnalysis>,
+    /// The report, piece by piece.
+    #[serde(default)]
+    pub report: Vec<Piece>,
+}
+
+/// An analysis's settings and how its plots look. Its results are worked out again each time, so they always fit the
+/// study table.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SavedAnalysis {
+    pub id: u32,
+    pub name: String,
+    pub settings: Settings,
+    #[serde(default)]
+    pub forest: ForestLook,
+    #[serde(default)]
+    pub funnel: FunnelLook,
+}
+
+/// A piece of the report: the person's own words, or part of an analysis.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "piece", rename_all = "snake_case")]
+pub enum Piece {
+    Heading { text: String },
+    Text { text: String },
+    Paragraph { analysis: u32 },
+    Summary { analysis: u32 },
+    Studies { analysis: u32 },
+    Forest { analysis: u32 },
+    Funnel { analysis: u32 },
+}
+
+impl Piece {
+    pub fn analysis(&self) -> Option<u32> {
+        match self {
+            Piece::Heading { .. } | Piece::Text { .. } => None,
+            Piece::Paragraph { analysis } | Piece::Summary { analysis } | Piece::Studies { analysis } | Piece::Forest { analysis } | Piece::Funnel { analysis } => Some(*analysis),
+        }
+    }
 }
 
 fn column(id: &str, name: &str, kind: Kind, role: Role) -> Column {
@@ -160,11 +203,11 @@ fn without_thousands(t: &str) -> Option<String> {
 
 impl Project {
     pub fn new(title: &str, measure: Measure) -> Project {
-        let mut columns = vec![column("study", "Study", Kind::Text, Role::Label), column("outcome", "Outcome", Kind::Text, Role::Label)];
+        let mut columns = vec![column("study", "Study", Kind::Text, Role::Label), column("outcome", "Outcome", Kind::Text, Role::Label), column("group", "Group", Kind::Text, Role::Label)];
         columns.extend(measure.statistics().iter().take(measure.usual()).map(statistic));
         columns.push(column("source", "Page or table", Kind::Text, Role::Record));
         columns.push(column("notes", "Notes", Kind::Text, Role::Record));
-        let mut p = Project { title: title.trim().to_string(), measure, columns, rows: vec![] };
+        let mut p = Project { title: title.trim().to_string(), measure, columns, rows: vec![], analyses: vec![], report: vec![] };
         p.add_rows(10);
         p
     }
@@ -176,6 +219,10 @@ impl Project {
 
     pub fn delete_rows(&mut self, ids: &[u64]) {
         self.rows.retain(|r| !ids.contains(&r.id));
+        // A later row can get the same number, and must not be left out for it.
+        for a in &mut self.analyses {
+            a.settings.left_out.retain(|r| !ids.contains(r));
+        }
     }
 
     pub fn set_cell(&mut self, row: u64, col: &str, text: &str) -> Result<()> {
@@ -205,6 +252,24 @@ impl Project {
         let at = self.columns.iter().position(|c| c.role == Role::Record).unwrap_or(self.columns.len());
         self.columns.insert(at, column(&id, name, kind, Role::Moderator));
         Ok(())
+    }
+
+    /// Adds an analysis with the usual settings, and returns its id.
+    pub fn add_analysis(&mut self, name: &str) -> u32 {
+        let id = self.analyses.iter().map(|a| a.id).max().unwrap_or(0) + 1;
+        let name = if name.trim().is_empty() { format!("Analysis {id}") } else { name.trim().to_string() };
+        self.analyses.push(SavedAnalysis { id, name, settings: Settings::new(Scale::of(self.measure)[0]), forest: Default::default(), funnel: Default::default() });
+        id
+    }
+
+    /// Removes an analysis and its parts of the report.
+    pub fn delete_analysis(&mut self, id: u32) {
+        self.analyses.retain(|a| a.id != id);
+        self.report.retain(|p| p.analysis() != Some(id));
+    }
+
+    pub fn analysis(&self, id: u32) -> Result<&SavedAnalysis> {
+        self.analyses.iter().find(|a| a.id == id).ok_or("That analysis is no longer in the project.".into())
     }
 
     /// The statistics this project could still add a column for.
@@ -241,6 +306,10 @@ impl Project {
         if self.rows.iter().any(|r| r.id >= u64::from(u32::MAX) || r.cells.keys().any(|k| !cols.contains(k.as_str()))) {
             return Err("The file is damaged: some values don't belong to any row or column.".into());
         }
+        let mut ids = std::collections::HashSet::new();
+        if !self.analyses.iter().all(|a| a.id < u32::MAX && ids.insert(a.id)) || self.report.iter().any(|p| p.analysis().is_some_and(|a| !ids.contains(&a))) {
+            return Err("The file is damaged: its analyses don't fit together.".into());
+        }
         Ok(())
     }
 }
@@ -266,7 +335,7 @@ mod tests {
         assert!(p.add_moderator("country", Kind::Text).is_err());
         assert!(p.add_moderator(" ", Kind::Text).is_err());
         let names: Vec<_> = p.columns.iter().map(|c| c.name.as_str()).collect();
-        assert_eq!(names, ["Study", "Outcome", "r", "N", "Country", "Page or table", "Notes"]);
+        assert_eq!(names, ["Study", "Outcome", "Group", "r", "N", "Country", "Page or table", "Notes"]);
         p.set_cell(1, "mod1", "US").unwrap();
         p.delete_moderator("mod1").unwrap();
         assert!(p.rows[0].cells.is_empty());

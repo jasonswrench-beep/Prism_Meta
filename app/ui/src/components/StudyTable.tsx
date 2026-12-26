@@ -1,14 +1,24 @@
 // The study table: a row for each effect size. Each cell is a text field that is sent to the engine when it is left.
 
-import type { ClipboardEvent, KeyboardEvent } from 'react';
-import type { Column, ProjectState } from '../bridge';
+import { useEffect, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
+import { call, type Column, type ProjectState } from '../bridge';
 import { Icon } from './Icon';
 
 interface Props {
   state: ProjectState;
   run: (cmd: string, args?: unknown) => void;
   onAddModerator: () => void;
+  onImport: () => void;
 }
+
+/** A row's effect size, or why it has none yet. */
+interface RowEffect {
+  row: number;
+  effect?: { y: number; v: number; from: string; formula: string; note: string | null };
+  why?: string;
+}
+
+const show = (v: number) => v.toFixed(3).replace('-', '−');
 
 const WIDTH: Record<Column['role'], number> = { label: 190, statistic: 100, moderator: 130, record: 170 };
 
@@ -28,9 +38,35 @@ function onKey(e: KeyboardEvent<HTMLInputElement>) {
   }
 }
 
-export function StudyTable({ state, run, onAddModerator }: Props) {
+function EffectCell({ e }: { e?: RowEffect }) {
+  if (e?.effect) {
+    const { y, v, from, formula, note } = e.effect;
+    return (
+      <td className="effect" title={[`From ${from}.`, formula, note].filter(Boolean).join('\n')}>
+        {show(y)} ({show(Math.sqrt(v))}){note && <Icon name="info" />}
+      </td>
+    );
+  }
+  return <td className={e ? 'effect needs' : 'effect'}>{e?.why}</td>;
+}
+
+export function StudyTable({ state, run, onAddModerator, onImport }: Props) {
   const { columns, rows } = state.project;
   const problems = new Set(state.problems.map((p) => `${p.row}/${p.col}`));
+
+  const [chosen, setChosen] = useState('');
+  const scale = state.scales.find((s) => s.id === chosen) ?? state.scales[0];
+  const [effects, setEffects] = useState(new Map<number, RowEffect>());
+  useEffect(() => {
+    let current = true;
+    call<RowEffect[]>('effects', { scale: scale.id }).then(
+      (list) => current && setEffects(new Map(list.map((e) => [e.row, e]))),
+      () => current && setEffects(new Map()),
+    );
+    return () => {
+      current = false;
+    };
+  }, [state.project, scale.id]);
 
   const onPaste = (e: ClipboardEvent<HTMLInputElement>, row: number, col: string) => {
     const text = e.clipboardData.getData('text/plain');
@@ -45,12 +81,26 @@ export function StudyTable({ state, run, onAddModerator }: Props) {
     <div className="gridwrap">
       <div className="gridbar">
         <h2>Studies</h2>
-        <span className="muted">One row for each effect size. You can paste a block copied from a spreadsheet.</span>
+        <span className="muted">One row for each effect size. You can paste from a spreadsheet.</span>
         <span className="spacer" />
+        <button type="button" className="btn" onClick={onImport}>
+          <Icon name="folder" />
+          Import
+        </button>
         <button type="button" className="btn" onClick={() => run('add_rows', { count: 10 })}>
           <Icon name="plus" />
           Add 10 rows
         </button>
+        {state.more_statistics.length > 0 && (
+          <select aria-label="Add a statistic" title="For studies that report something else, such as t or p" value="" onChange={(e) => run('add_statistic', { col: e.target.value })}>
+            <option value="">Add statistic…</option>
+            {state.more_statistics.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+        )}
         <button type="button" className="btn" onClick={onAddModerator}>
           <Icon name="plus" />
           Add moderator
@@ -81,6 +131,20 @@ export function StudyTable({ state, run, onAddModerator }: Props) {
                   )}
                 </th>
               ))}
+              <th scope="col" className="effect">
+                {state.scales.length > 1 ? (
+                  <select aria-label="Effect size to show" value={scale.id} onChange={(e) => setChosen(e.target.value)}>
+                    {state.scales.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  scale.name
+                )}{' '}
+                (SE)
+              </th>
               <th>
                 <span className="sr">Delete row</span>
               </th>
@@ -115,6 +179,7 @@ export function StudyTable({ state, run, onAddModerator }: Props) {
                     </td>
                   );
                 })}
+                <EffectCell e={effects.get(r.id)} />
                 <td>
                   <button type="button" className="iconbtn" tabIndex={-1} aria-label={`Delete row ${i + 1}`} title="Delete this row" onClick={() => run('delete_rows', { rows: [r.id] })}>
                     <Icon name="close" />

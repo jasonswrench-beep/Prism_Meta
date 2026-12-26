@@ -15,6 +15,10 @@ pub enum Size {
     G,
     R,
     OddsRatio,
+    /// The t of a comparison of two groups, which can only be converted from.
+    T,
+    /// The F of a comparison of two groups. It has no sign, so the result is given as positive.
+    F,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -56,6 +60,11 @@ pub fn convert(input: &Input) -> Result<Vec<Output>> {
         Size::R if x.abs() < 1.0 => x * a.sqrt() / (1.0 - x * x).sqrt(),
         Size::R => return Err("r must be between −1 and 1.".into()),
         Size::OddsRatio if x > 0.0 => x.ln() / per_d,
+        Size::F if x < 0.0 => return Err("F can't be negative.".into()),
+        Size::T | Size::F => {
+            let (n1, n2) = sizes.ok_or("Converting from t or F needs both group sizes.")?;
+            (if input.from == Size::F { x.sqrt() } else { x }) * (1.0 / n1 + 1.0 / n2).sqrt()
+        }
         Size::OddsRatio => return Err("An odds ratio must be more than 0.".into()),
     };
     let mut out = vec![Output {
@@ -64,6 +73,8 @@ pub fn convert(input: &Input) -> Result<Vec<Output>> {
         formula: match input.from {
             Size::R => "d = r √a / √(1 − r²), with a = (n1 + n2)² / (n1 n2), or 4 for equal groups",
             Size::OddsRatio => "d = ln(OR) √3 / π",
+            Size::T => "d = t √(1/n1 + 1/n2)",
+            Size::F => "d = √F √(1/n1 + 1/n2). F has no direction, so give d the sign of the difference yourself",
             _ => "d = g / J",
         },
     }];
@@ -91,6 +102,14 @@ mod tests {
         assert!((to(&d, Size::R) - 0.242_535_625_036_333).abs() < 1e-12);
         assert!((to(&d, Size::OddsRatio) - 2.476_632_271_096_4).abs() < 1e-12);
         assert_eq!(convert(&d).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn t_and_f_agree() {
+        let from = |from, value| to(&Input { from, value, n1: Some(20.0), n2: Some(25.0) }, Size::D);
+        assert!((from(Size::T, 2.5) - from(Size::F, 6.25)).abs() < 1e-14);
+        assert!((from(Size::T, 2.5) - 0.75).abs() < 1e-12);
+        assert!(convert(&Input { from: Size::T, value: 2.0, n1: None, n2: None }).is_err());
     }
 
     #[test]

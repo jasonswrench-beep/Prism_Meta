@@ -22,6 +22,18 @@ pub struct Settings {
     pub knapp_hartung: bool,
     #[serde(default = "level")]
     pub level: f64,
+    /// Only rows with this outcome, when set.
+    #[serde(default)]
+    pub outcome: Option<String>,
+    /// Rows the person left out of this analysis.
+    #[serde(default)]
+    pub left_out: Vec<u64>,
+}
+
+impl Settings {
+    pub fn new(scale: Scale) -> Settings {
+        Settings { scale, method: Method::default(), knapp_hartung: false, level: level(), outcome: None, left_out: vec![] }
+    }
 }
 
 fn level() -> f64 {
@@ -54,6 +66,8 @@ pub struct Skipped {
     pub row: u64,
     pub label: String,
     pub why: String,
+    /// The person's own choice, rather than a problem with the row.
+    pub by_choice: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -119,20 +133,28 @@ pub fn analyze(project: &Project, settings: &Settings) -> Result<Analysis> {
     }
     let (mut used, mut skipped) = (Vec::new(), Vec::new());
     for r in &project.rows {
+        let mut skip = |why: String, by_choice| skipped.push(Skipped { row: r.id, label: label(project, r.id), why, by_choice });
+        if settings.outcome.as_ref().is_some_and(|o| r.cells.get("outcome") != Some(o)) {
+            continue;
+        }
+        if settings.left_out.contains(&r.id) && !r.cells.is_empty() {
+            skip("You left this one out.".into(), true);
+            continue;
+        }
         match effect(r, project.measure, scale) {
             Ok(e) => used.push((r, e)),
             Err(Missing::Empty) => {
                 // A row with only a study name is a study waiting for its numbers; an empty row is nothing.
                 if r.cells.contains_key("study") {
-                    skipped.push(Skipped { row: r.id, label: label(project, r.id), why: "No statistics have been entered.".into() });
+                    skip("No statistics have been entered.".into(), false);
                 }
             }
-            Err(Missing::Problem(why)) => skipped.push(Skipped { row: r.id, label: label(project, r.id), why }),
+            Err(Missing::Problem(why)) => skip(why, false),
         }
     }
     let k = used.len();
     if k < 2 {
-        return Err(format!("A meta-analysis needs at least 2 usable effect sizes. This project has {k}."));
+        return Err(format!("A meta-analysis needs at least 2 usable effect sizes. This one has {k}."));
     }
     let y: Vec<f64> = used.iter().map(|(_, e)| e.y).collect();
     let v: Vec<f64> = used.iter().map(|(_, e)| e.v).collect();
@@ -221,7 +243,7 @@ mod tests {
     }
 
     fn settings(method: Method, knapp_hartung: bool) -> Settings {
-        Settings { scale: Scale::FisherZ, method, knapp_hartung, level: 0.95 }
+        Settings { method, knapp_hartung, ..Settings::new(Scale::FisherZ) }
     }
 
     #[test]
@@ -232,6 +254,17 @@ mod tests {
         assert!(a.warnings[0].starts_with("1 study has more than one"));
         assert!((a.studies.iter().map(|s| s.weight).sum::<f64>() - 100.0).abs() < 1e-9);
         assert_eq!(a.reported.estimate, a.summary.estimate.tanh());
+    }
+
+    #[test]
+    fn an_analysis_can_use_one_outcome_and_leave_rows_out() {
+        let mut p = project(&[("A", ".3", "50"), ("B", ".5", "60"), ("C", ".5", "70"), ("D", ".1", "90")]);
+        for (row, o) in [(1, "x"), (2, "x"), (3, "y"), (4, "x")] {
+            p.set_cell(row, "outcome", o).unwrap();
+        }
+        let a = analyze(&p, &Settings { outcome: Some("x".into()), left_out: vec![2], ..Settings::new(Scale::FisherZ) }).unwrap();
+        assert_eq!(a.studies.iter().map(|s| s.label.as_str()).collect::<Vec<_>>(), ["A", "D"]);
+        assert!(a.skipped.len() == 1 && a.skipped[0].by_choice);
     }
 
     #[test]

@@ -12,6 +12,11 @@
 | REML is the usual estimator, with the Knapp-Hartung adjustment off | The same as PrismStatistics, so both programs give one answer. Either can be changed for each analysis |
 | Projects are one JSON file, `.pmeta` | Readable by other programs, and versioned so later releases can tell what they are opening |
 | Unsaved work is copied every 30 seconds | Offered back after a crash. Each open window keeps its own copy |
+| An analysis stores its settings, not its results | The results always fit the study table, and the settings are enough to repeat them |
+| Plots are drawn once, as SVG, by the engine | The screen, the files and the report show the same picture |
+| Tables and the results paragraph also come from the engine | A number can't differ between the screen, a file and the report |
+| Import reads the whole file as text, and the person confirms where each column goes | Nothing is guessed silently. Decimal commas and old text encodings are converted, and the dialog says so |
+| `resvg` stays at the version `svg2pdf` uses | One copy of the SVG reader instead of two |
 | No network connection | From the specification. The window's security policy also blocks it |
 
 ## Opening Prism Meta from PrismStatistics
@@ -38,5 +43,7 @@ again here, because this program accepts more kinds of report. Two things differ
 - For risk differences, ½ is added to every cell of a study with an empty one, as metafor does. PrismStatistics 1.1.0
   adds nothing there, so its risk differences differ for such studies.
 - Cohen's d without the small-sample correction is offered beside Hedges' g.
+
+The Word documents and the look of the plots are its design as well.
 
 The distributions come from the shared `prismqda-stats` crate, at the tag PrismStatistics uses.

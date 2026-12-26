@@ -3,19 +3,21 @@
 Both files are JSON in UTF-8. Prism Meta refuses a file whose format it doesn't
 know or whose version is newer than it can read.
 
-Version 2 of each added the `proportion` and `mean` measures and the statistics listed after "Also" below. Version 1 files
-still open.
+Version 2 of each added the `proportion` and `mean` measures and the statistics listed after "Also" below. Version 3 of
+project files added analyses, the report and the Group column. Older files still open.
 
-## Project, `.pmeta`, version 2
+## Project, `.pmeta`, version 3
 
 | Field | Contents |
 |---|---|
-| `format`, `version` | `"prism-meta-project"`, `2` |
+| `format`, `version` | `"prism-meta-project"`, `3` |
 | `saved_by` | The Prism Meta version that saved it, for information only |
 | `project.title` | The project's name |
 | `project.measure` | `correlation`, `mean_difference`, `two_by_two`, `proportion`, `mean` or `computed` |
 | `project.columns` | Each column's `id`, `name`, `kind` (`text` or `number`) and `role` (`label`, `statistic`, `moderator` or `record`) |
 | `project.rows` | Each row's `id`, a number that identifies it, and `cells`, from column id to the text entered. Empty cells are left out |
+| `project.analyses` | Each analysis's `id`, `name`, `settings` (scale, estimator, adjustment, level, outcome and rows left out) and how its `forest` and `funnel` plots look. Results aren't stored: they are worked out from the table each time |
+| `project.report` | The report's pieces in order: a `heading` or `text` with its `text`, or a `paragraph`, `summary`, `studies`, `forest` or `funnel` with the `analysis` it comes from |
 
 ## Hand-off, `.pmetax`, version 2
 
@@ -31,7 +33,7 @@ are made up.
 | `moderators` | Optional. Each one's `key` (used in the rows), `name` and `kind` |
 | `rows` | One object for each effect size. Values are text, numbers or `null` |
 
-Every row can have `study`, `outcome`, `source` and `notes`, its moderators' keys, and these statistics:
+Every row can have `study`, `outcome`, `group`, `source` and `notes`, its moderators' keys, and these statistics:
 
 | Measure | Statistics |
 |---|---|
