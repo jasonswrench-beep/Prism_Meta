@@ -1,0 +1,217 @@
+//! A project: one table of effect sizes, a row for each effect.
+//!
+//! Cells keep the text exactly as it was entered (`.45` stays `.45`), so every number can be traced to its source. The
+//! engine reads numbers from that text when it needs them.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::Result;
+
+/// What each row's statistics are, which decides the project's starting columns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Measure {
+    /// A correlation and its sample size.
+    Correlation,
+    /// Two groups' means, standard deviations and sizes, for a standardized or raw mean difference.
+    MeanDifference,
+    /// Two groups' events and totals, for an odds ratio, risk ratio or risk difference.
+    TwoByTwo,
+    /// An effect size already worked out, with its standard error.
+    Computed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    Text,
+    Number,
+}
+
+/// What a column is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    /// Which study and which outcome the row is about.
+    Label,
+    /// A number the effect size is worked out from.
+    Statistic,
+    /// A coded study characteristic.
+    Moderator,
+    /// Where the numbers came from, and notes.
+    Record,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Column {
+    pub id: String,
+    pub name: String,
+    pub kind: Kind,
+    pub role: Role,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Row {
+    pub id: u64,
+    /// Column id to the text entered. An empty cell isn't stored.
+    #[serde(default)]
+    pub cells: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Project {
+    pub title: String,
+    pub measure: Measure,
+    pub columns: Vec<Column>,
+    pub rows: Vec<Row>,
+}
+
+fn column(id: &str, name: &str, kind: Kind, role: Role) -> Column {
+    Column { id: id.into(), name: name.into(), kind, role }
+}
+
+/// A number as people type it in a table: `.45`, `-0.3`, `1,204`, or with the true minus sign.
+pub fn parse_number(text: &str) -> Option<f64> {
+    let t = text.trim().replace('\u{2212}', "-");
+    let t = if t.contains(',') { without_thousands(&t)? } else { t };
+    // Rust also reads "inf" and "nan", which are never data here.
+    if !t.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | '-' | '+' | 'e' | 'E')) {
+        return None;
+    }
+    t.parse::<f64>().ok().filter(|x| x.is_finite())
+}
+
+/// Drops commas only where they group thousands, so a decimal comma (`0,45`) is refused instead of read as 45.
+fn without_thousands(t: &str) -> Option<String> {
+    let (whole, rest) = match t.find('.') {
+        Some(i) => t.split_at(i),
+        None => (t, ""),
+    };
+    let digits = whole.trim_start_matches(['-', '+']);
+    let mut groups = digits.split(',');
+    let first = groups.next()?;
+    let ok = (1..=3).contains(&first.len()) && first != "0" && groups.all(|g| g.len() == 3) && !rest.contains(',');
+    ok.then(|| t.replace(',', ""))
+}
+
+impl Project {
+    pub fn new(title: &str, measure: Measure) -> Project {
+        let stat = |id, name| column(id, name, Kind::Number, Role::Statistic);
+        let mut columns = vec![column("study", "Study", Kind::Text, Role::Label), column("outcome", "Outcome", Kind::Text, Role::Label)];
+        columns.extend(match measure {
+            Measure::Correlation => vec![stat("r", "r"), stat("n", "N")],
+            Measure::MeanDifference => {
+                vec![stat("mean1", "Mean 1"), stat("sd1", "SD 1"), stat("n1", "n 1"), stat("mean2", "Mean 2"), stat("sd2", "SD 2"), stat("n2", "n 2")]
+            }
+            Measure::TwoByTwo => vec![stat("events1", "Events 1"), stat("n1", "Total 1"), stat("events2", "Events 2"), stat("n2", "Total 2")],
+            Measure::Computed => vec![stat("effect", "Effect size"), stat("se", "Standard error")],
+        });
+        columns.push(column("source", "Page or table", Kind::Text, Role::Record));
+        columns.push(column("notes", "Notes", Kind::Text, Role::Record));
+        let mut p = Project { title: title.trim().to_string(), measure, columns, rows: vec![] };
+        p.add_rows(10);
+        p
+    }
+
+    pub fn add_rows(&mut self, count: usize) {
+        let next = self.rows.iter().map(|r| r.id).max().unwrap_or(0) + 1;
+        self.rows.extend((0..count as u64).map(|i| Row { id: next + i, cells: BTreeMap::new() }));
+    }
+
+    pub fn delete_rows(&mut self, ids: &[u64]) {
+        self.rows.retain(|r| !ids.contains(&r.id));
+    }
+
+    pub fn set_cell(&mut self, row: u64, col: &str, text: &str) -> Result<()> {
+        if !self.columns.iter().any(|c| c.id == col) {
+            return Err("That column is no longer in the table.".into());
+        }
+        let row = self.rows.iter_mut().find(|r| r.id == row).ok_or("That row is no longer in the table.")?;
+        let text = text.trim();
+        if text.is_empty() {
+            row.cells.remove(col);
+        } else {
+            row.cells.insert(col.into(), text.into());
+        }
+        Ok(())
+    }
+
+    /// Adds a moderator column, before the source and notes columns.
+    pub fn add_moderator(&mut self, name: &str, kind: Kind) -> Result<()> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err("Give the moderator a name.".into());
+        }
+        if self.columns.iter().any(|c| c.name.eq_ignore_ascii_case(name)) {
+            return Err(format!("There is already a column named {name}."));
+        }
+        let id = (1..).map(|i| format!("mod{i}")).find(|id| !self.columns.iter().any(|c| &c.id == id)).expect("ids don't run out");
+        let at = self.columns.iter().position(|c| c.role == Role::Record).unwrap_or(self.columns.len());
+        self.columns.insert(at, column(&id, name, kind, Role::Moderator));
+        Ok(())
+    }
+
+    /// Removes a moderator and its codes. The other columns belong to every project.
+    pub fn delete_moderator(&mut self, id: &str) -> Result<()> {
+        let at = self.columns.iter().position(|c| c.id == id && c.role == Role::Moderator).ok_or("Only moderator columns can be removed.")?;
+        self.columns.remove(at);
+        for r in &mut self.rows {
+            r.cells.remove(id);
+        }
+        Ok(())
+    }
+
+    /// Checks what a file can get wrong, so nothing later has to.
+    pub fn check(&self) -> Result<()> {
+        let mut cols = std::collections::HashSet::new();
+        let mut rows = std::collections::HashSet::new();
+        if !self.columns.iter().all(|c| cols.insert(c.id.as_str())) || !self.rows.iter().all(|r| rows.insert(r.id)) {
+            return Err("The file is damaged: two rows or two columns share one id.".into());
+        }
+        if self.rows.iter().any(|r| r.id >= u64::from(u32::MAX) || r.cells.keys().any(|k| !cols.contains(k.as_str()))) {
+            return Err("The file is damaged: some values don't belong to any row or column.".into());
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numbers_are_read_as_people_type_them() {
+        for (t, x) in [(".45", 0.45), (" -0.3 ", -0.3), ("\u{2212}.12", -0.12), ("1,204", 1204.0), ("12,345.5", 12345.5), ("1e3", 1000.0)] {
+            assert_eq!(parse_number(t), Some(x), "{t}");
+        }
+        for t in ["", "abc", "0,45", ",45", "1,2", "1,20,4", "inf", "nan", "1.2.3", "45*", "1.5,000"] {
+            assert_eq!(parse_number(t), None, "{t}");
+        }
+    }
+
+    #[test]
+    fn moderators_come_and_go_with_their_codes() {
+        let mut p = Project::new("T", Measure::Correlation);
+        p.add_moderator("Country", Kind::Text).unwrap();
+        assert!(p.add_moderator("country", Kind::Text).is_err());
+        assert!(p.add_moderator(" ", Kind::Text).is_err());
+        let names: Vec<_> = p.columns.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["Study", "Outcome", "r", "N", "Country", "Page or table", "Notes"]);
+        p.set_cell(1, "mod1", "US").unwrap();
+        p.delete_moderator("mod1").unwrap();
+        assert!(p.rows[0].cells.is_empty());
+        assert!(p.delete_moderator("r").is_err());
+    }
+
+    #[test]
+    fn row_ids_are_not_reused_while_later_rows_exist() {
+        let mut p = Project::new("T", Measure::Computed);
+        p.delete_rows(&[3]);
+        p.add_rows(1);
+        assert_eq!(p.rows.last().unwrap().id, 11);
+        assert!(p.set_cell(3, "se", "1").is_err());
+        p.check().unwrap();
+    }
+}

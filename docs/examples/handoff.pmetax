@@ -1,0 +1,13 @@
+{
+  "format": "prism-meta-handoff",
+  "version": 1,
+  "from": "PrismStatistics",
+  "title": "Example with made-up studies",
+  "measure": "correlation",
+  "moderators": [{ "key": "design", "name": "Design", "kind": "text" }],
+  "rows": [
+    { "study": "Example Study A", "outcome": "Satisfaction", "r": 0.42, "n": 120, "design": "Experiment", "source": "Table 2" },
+    { "study": "Example Study B", "outcome": "Satisfaction", "r": 0.31, "n": 85, "design": "Survey" },
+    { "study": "Example Study C", "outcome": "Trust", "r": -0.05, "n": 240, "design": null }
+  ]
+}
