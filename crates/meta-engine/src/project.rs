@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::analysis::Settings;
 use crate::effect::Scale;
-use crate::plots::{ForestLook, FunnelLook};
+use crate::plots::{BubbleLook, ForestLook, FunnelLook};
 use crate::Result;
 
 /// What each row's statistics are, which decides the project's starting columns.
@@ -91,26 +91,47 @@ pub struct SavedAnalysis {
     pub forest: ForestLook,
     #[serde(default)]
     pub funnel: FunnelLook,
+    #[serde(default)]
+    pub bubble: BubbleLook,
 }
 
 /// A piece of the report: the person's own words, or part of an analysis.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "piece", rename_all = "snake_case")]
+#[serde(untagged)]
 pub enum Piece {
-    Heading { text: String },
-    Text { text: String },
-    Paragraph { analysis: u32 },
-    Summary { analysis: u32 },
-    Studies { analysis: u32 },
-    Forest { analysis: u32 },
-    Funnel { analysis: u32 },
+    Words { piece: Words, text: String },
+    Part { piece: Part, analysis: u32 },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Words {
+    Heading,
+    Text,
+}
+
+/// Something an analysis shows, which can be saved to a file or put in the report.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Part {
+    Paragraph,
+    Summary,
+    Studies,
+    Forest,
+    Funnel,
+    Subgroups,
+    Regression,
+    Bubble,
+    Bias,
+    LeaveOneOut,
+    Influence,
 }
 
 impl Piece {
     pub fn analysis(&self) -> Option<u32> {
         match self {
-            Piece::Heading { .. } | Piece::Text { .. } => None,
-            Piece::Paragraph { analysis } | Piece::Summary { analysis } | Piece::Studies { analysis } | Piece::Forest { analysis } | Piece::Funnel { analysis } => Some(*analysis),
+            Piece::Words { .. } => None,
+            Piece::Part { analysis, .. } => Some(*analysis),
         }
     }
 }
@@ -258,7 +279,7 @@ impl Project {
     pub fn add_analysis(&mut self, name: &str) -> u32 {
         let id = self.analyses.iter().map(|a| a.id).max().unwrap_or(0) + 1;
         let name = if name.trim().is_empty() { format!("Analysis {id}") } else { name.trim().to_string() };
-        self.analyses.push(SavedAnalysis { id, name, settings: Settings::new(Scale::of(self.measure)[0]), forest: Default::default(), funnel: Default::default() });
+        self.analyses.push(SavedAnalysis { id, name, settings: Settings::new(Scale::of(self.measure)[0]), forest: Default::default(), funnel: Default::default(), bubble: Default::default() });
         id
     }
 
@@ -292,6 +313,12 @@ impl Project {
         self.columns.remove(at);
         for r in &mut self.rows {
             r.cells.remove(id);
+        }
+        // A later moderator can get the same id, and must not take this one's place.
+        for a in &mut self.analyses {
+            a.settings.subgroup.take_if(|s| s == id);
+            a.settings.moderators.retain(|m| m != id);
+            a.bubble.moderator.take_if(|m| m == id);
         }
         Ok(())
     }

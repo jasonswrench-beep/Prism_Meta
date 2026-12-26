@@ -1,18 +1,21 @@
 # Validation
 
-Prism Meta's results are compared with R's metafor. The last comparison covered 43 analyses and 2,247 values, made with
-R 4.3.3 and metafor 4.4.0. The largest difference was 1e-10.
+Prism Meta's results are compared with R's metafor. The last comparison covered 83 analyses and 6,947 values, made with
+R 4.3.3 and metafor 4.4.0. The largest difference was 1e-9.
 
 | Result | Must agree to |
 |---|---|
 | Effect sizes, variances, weights, the summary, its standard error, interval, test and prediction interval | 6 decimal places |
-| Q, τ², τ, I², H² and their intervals | 5 decimal places |
+| Subgroups, regression coefficients, bias tests, leave-one-out and influence measures | 6 decimal places |
+| Q, τ², τ, I², H², R² and their intervals | 5 decimal places |
 
 ## How to repeat it
 
 ```bash
 cargo test -p meta-engine --test reference -- --nocapture                        # compare
+cargo test -p meta-engine --test moderators_and_bias -- --nocapture              # compare moderators and bias
 cd crates/meta-engine/tests/reference && Rscript make_reference.R                # make the reference values again
+Rscript make_more.R                                                              # and those for moderators and bias
 ```
 
 The studies are made up, from a fixed seed. None of metafor's code or data is in this repository, only its results.
@@ -23,6 +26,15 @@ The studies are made up, from a fixed seed. None of metafor's code or data is in
   `correct = FALSE`.
 - Models: `rma` with `test = "z"`, or `"knha"` for the Knapp-Hartung adjustment.
 - Heterogeneity intervals: `confint`, with its upper search limit raised so that small sets of studies get an interval.
+- Subgroups that share one τ²: `rma` with the groups as a moderator. With their own τ²: `rma` for each group, and a
+  fixed-effect `rma` of the group estimates for the test between them.
+- Meta-regression: `rma` with `mods`, and `anova` for each moderator.
+- Egger's test and PET: `regtest` with `model = "lm"`. PEESE: R's `lm`, weighted by precision, on the variance.
+- Rank correlation: `ranktest`. From 50 effect sizes on, Prism Meta uses the normal approximation instead of the exact
+  *p* value.
+- Trim and fill: `trimfill` for the number and side. The summary with the added effect sizes is `rma` on the filled data
+  with the analysis's own settings, because `trimfill`'s last step leaves out the Knapp-Hartung adjustment.
+- Fail-safe N: `fsn`. Leave-one-out and influence: `leave1out` and `influence`, with its default limits for flags.
 
 ## Not compared with metafor
 
@@ -76,3 +88,43 @@ The studies are made up, from a fixed seed. None of metafor's code or data is in
 | Studies that differ a great deal | 6 | 9e-13 |
 | Three studies, Knapp-Hartung | 3 | 4e-12 |
 | Two studies | 2 | 2e-12 |
+| Subgroups, FE | 24 | 2e-15 |
+| Regression on year, FE | 24 | 5e-11 |
+| Subgroups, REML | 24 | 4e-13 |
+| Regression on year, REML | 24 | 5e-11 |
+| Subgroups, ML | 24 | 4e-13 |
+| Regression on year, ML | 24 | 4e-11 |
+| Subgroups, DL | 24 | 5e-15 |
+| Regression on year, DL | 24 | 2e-10 |
+| Subgroups, PM | 24 | 2e-15 |
+| Regression on year, PM | 24 | 4e-11 |
+| Subgroups, HE | 24 | 1e-14 |
+| Regression on year, HE | 24 | 5e-11 |
+| Subgroups, SJ | 24 | 2e-15 |
+| Regression on year, SJ | 24 | 4e-11 |
+| Subgroups with their own spread, REML | 24 | 7e-10 |
+| Subgroups with their own spread, DL | 24 | 3e-14 |
+| Subgroups with their own spread, PM | 24 | 1e-13 |
+| Subgroups with their own spread, Knapp-Hartung | 24 | 7e-10 |
+| Subgroups, Knapp-Hartung | 24 | 1e-14 |
+| A subgroup with one effect size | 24 | 2e-12 |
+| A subgroup with one effect size, shared spread | 24 | 1e-13 |
+| Regression on year, Knapp-Hartung | 24 | 5e-11 |
+| Regression on four moderators, FE | 24 | 2e-11 |
+| Regression on four moderators, REML | 24 | 8e-11 |
+| Regression on four moderators, PM | 24 | 4e-11 |
+| Regression on four moderators, Knapp-Hartung | 24 | 8e-11 |
+| Regression on words only | 24 | 3e-12 |
+| Bias and influence, FE | 24 | 1e-13 |
+| Bias and influence, REML | 24 | 4e-12 |
+| Bias and influence, ML | 24 | 2e-12 |
+| Bias and influence, DL | 24 | 1e-13 |
+| Bias and influence, PM | 24 | 8e-12 |
+| Bias and influence, HE | 24 | 1e-13 |
+| Bias and influence, SJ | 24 | 1e-13 |
+| Bias and influence, Knapp-Hartung | 24 | 4e-12 |
+| Missing on the left | 15 | 1e-9 |
+| Missing on the right | 15 | 1e-9 |
+| Missing on the right, Knapp-Hartung | 15 | 9e-14 |
+| One study far from the rest | 9 | 5e-11 |
+| Few studies | 4 | 4e-12 |

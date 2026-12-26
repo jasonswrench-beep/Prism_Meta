@@ -222,3 +222,7 @@ table.mapping{border-collapse:collapse;width:100%;font-size:13px}
   .btn,.tile,.iconbtn,.menubar button,.rail button,.textinput,select,.studies input{border:1px solid ButtonText}
   .callout,.toast,.card,.dialog,.menu{border:1px solid CanvasText}
 }
+
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line)}
+.tabs button{border:0;background:none;padding:8px 14px;font:inherit;font-weight:600;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:currentColor}

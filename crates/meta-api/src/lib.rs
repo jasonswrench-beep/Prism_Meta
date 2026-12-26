@@ -225,6 +225,7 @@ impl Session {
                 })?;
             }
             "results" => return output::results(self.project()?, args::<Id>(a)?.id),
+            "checks" => return output::checks(self.project()?, args::<Id>(a)?.id),
             "export" => {
                 let e: Export = args(a)?;
                 output::export(self.project()?, e.id, e.what, &e.path)?;
@@ -565,6 +566,39 @@ mod tests {
         let st = s.handle("import", json!({ "path": path, "sheet": null, "header": true, "map": map })).unwrap();
         assert_eq!(st["project"]["rows"][1]["cells"], json!({ "study": "B", "r": ".4", "n": "60", "mod1": "2010" }));
         assert_eq!(s.handle("undo", Value::Null).unwrap()["can_undo"], false);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn moderators_and_checks_reach_the_screen_files_and_report() {
+        let dir = temp("moderators");
+        let mut s = started(None);
+        s.handle("add_moderator", json!({ "name": "Country", "kind": "text" })).unwrap();
+        s.handle("add_moderator", json!({ "name": "Year", "kind": "number" })).unwrap();
+        s.handle("paste", json!({ "row": 1, "col": "r", "text": ".3\t50\tUS\t2001\n.5\t160\tUK\t2010\n-.1\t40\tUS\t2004\n.4\t90\tUK\t2015\n.2\t70\tUS\t2019" })).unwrap();
+        let mut a = s.handle("add_analysis", json!({ "name": "Main" })).unwrap()["project"]["analyses"][0].clone();
+        let r = s.handle("results", json!({ "id": 1 })).unwrap();
+        assert!(r["subgroups"].is_null() && r["regression"].is_null() && r["bubble"].is_null());
+        a["settings"]["subgroup"] = json!("mod1");
+        a["settings"]["moderators"] = json!(["mod2"]);
+        s.handle("update_analysis", a).unwrap();
+        let r = s.handle("results", json!({ "id": 1 })).unwrap();
+        assert_eq!((r["subgroups"]["rows"].as_array().unwrap().len(), r["regression"]["rows"][1][0].clone()), (2, json!("Year")));
+        assert!(r["bubble"]["svg"].as_str().unwrap().starts_with("<svg"));
+        let c = s.handle("checks", json!({ "id": 1 })).unwrap();
+        assert_eq!((c["leave_one_out"]["rows"].as_array().unwrap().len(), c["influence"]["rows"].as_array().unwrap().len()), (6, 5));
+
+        for (what, file) in [("subgroups", "a.docx"), ("regression", "b.csv"), ("bubble", "c.png"), ("bias", "d.docx"), ("leave_one_out", "e.csv"), ("influence", "f.docx"), ("effects", "g.csv")] {
+            s.handle("export", json!({ "id": 1, "what": what, "path": dir.join(file) })).unwrap();
+            assert!(dir.join(file).metadata().unwrap().len() > 100, "{file}");
+        }
+        assert!(s.handle("export", json!({ "id": 1, "what": "bubble", "path": dir.join("c.csv") })).is_err());
+        let report = ["subgroups", "regression", "bubble", "bias", "leave_one_out", "influence"].map(|p| json!({ "piece": p, "analysis": 1 }));
+        s.handle("set_report", json!({ "report": report })).unwrap();
+        assert!(s.handle("report_preview", Value::Null).unwrap().as_array().unwrap().iter().all(|p| p.get("error").is_none()));
+        s.handle("save", json!({ "path": dir.join("p.pmeta") })).unwrap();
+        s.handle("open", json!({ "path": dir.join("p.pmeta") })).unwrap();
+        assert_eq!(s.handle("state", Value::Null).unwrap()["project"]["report"][2], json!({ "piece": "bubble", "analysis": 1 }));
         std::fs::remove_dir_all(dir).unwrap();
     }
 

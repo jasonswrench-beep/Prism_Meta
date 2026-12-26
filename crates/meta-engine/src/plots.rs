@@ -8,7 +8,10 @@ use serde::{Deserialize, Serialize};
 use crate::analysis::{Analysis, Interval};
 use crate::effect::Scale;
 use crate::model::Method;
+use crate::moderators::{Group, Test};
+use crate::robust::trim_fill;
 use crate::text::{num, p_words, runs, short, xml};
+use crate::Result;
 
 const FONT: &str = "Arial, Helvetica, 'Liberation Sans', sans-serif";
 const PLOT: f64 = 320.0;
@@ -63,6 +66,8 @@ pub struct ForestLook {
     pub values: bool,
     pub prediction: bool,
     pub heterogeneity: bool,
+    /// Puts each subgroup under its own heading with its own summary, when the analysis has subgroups.
+    pub subgroups: bool,
     pub decimals: usize,
     /// The axis title; empty for the usual one.
     pub axis: String,
@@ -85,6 +90,7 @@ impl Default for ForestLook {
             values: true,
             prediction: true,
             heterogeneity: true,
+            subgroups: true,
             decimals: 2,
             axis: String::new(),
             left: String::new(),
@@ -101,8 +107,29 @@ pub struct FunnelLook {
     pub style: Style,
     /// Shades where a study's own p value would be below .10, .05 and .01.
     pub contours: bool,
+    /// Adds trim and fill's effect sizes as open circles.
+    pub filled: bool,
     /// The axis title; empty for the usual one.
     pub axis: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BubbleLook {
+    pub style: Style,
+    /// The number moderator along the bottom; the first one in the meta-regression when not set.
+    pub moderator: Option<String>,
+    /// The confidence band around the line.
+    pub band: bool,
+    /// The axis titles; empty for the usual ones.
+    pub across: String,
+    pub up: String,
+}
+
+impl Default for BubbleLook {
+    fn default() -> Self {
+        BubbleLook { style: Style::Grey, moderator: None, band: true, across: String::new(), up: String::new() }
+    }
 }
 
 /// A plot with a description for people who can't see it.
@@ -110,6 +137,13 @@ pub struct FunnelLook {
 pub struct Plot {
     pub svg: String,
     pub alt: String,
+}
+
+/// A row of a forest plot, with its study or subgroup.
+enum Line {
+    Heading(usize),
+    Study(usize),
+    Summary(usize),
 }
 
 #[derive(Clone, Copy)]
@@ -231,6 +265,7 @@ pub fn forest(a: &Analysis, look: &ForestLook) -> Plot {
     let shown = |i: Interval| Interval { estimate: scale.reported(i.estimate), lower: scale.reported(i.lower), upper: scale.reported(i.upper) };
     let level = short(100.0 * a.settings.level);
 
+    let groups = a.subgroups.as_ref().filter(|_| look.subgroups);
     let mut studies: Vec<_> = a.studies.iter().collect();
     match look.order {
         Order::Entered => {}
@@ -240,6 +275,20 @@ pub fn forest(a: &Analysis, look: &ForestLook) -> Plot {
     }
     if look.reverse {
         studies.reverse();
+    }
+    let group_of = |s: &crate::analysis::Study| groups.and_then(|g| a.studies.iter().position(|x| x.row == s.row).map(|i| g.of[i]));
+    // The sort keeps the chosen order inside each group.
+    studies.sort_by_key(|s| group_of(s));
+    let mut lines = Vec::new();
+    for (i, s) in studies.iter().enumerate() {
+        let g = group_of(s);
+        if let Some(g) = g.filter(|_| i == 0 || group_of(studies[i - 1]) != g) {
+            lines.push(Line::Heading(g));
+        }
+        lines.push(Line::Study(i));
+        if let Some(g) = g.filter(|_| studies.get(i + 1).is_none_or(|n| group_of(n) != g)) {
+            lines.push(Line::Summary(g));
+        }
     }
     let name = |s: &crate::analysis::Study| match &s.outcome {
         Some(o) if look.outcomes => format!("{}: {o}", s.label),
@@ -252,19 +301,21 @@ pub fn forest(a: &Analysis, look: &ForestLook) -> Plot {
     let model = model_name(a.settings.method);
     let predicted = format!("{level}% prediction interval");
     let labels: Vec<String> = studies.iter().map(|s| name(s)).collect();
-    let label_w = labels.iter().map(|l| width(l)).chain([width(model) * 1.08, if prediction.is_some() { width(&predicted) } else { 0.0 }]).fold(0.0, f64::max).min(300.0) + 18.0;
+    let all_groups = || groups.iter().flat_map(|g| &g.groups);
+    let of_group = |g: &Group| format!("Summary of {}", g.name);
+    let label_w = labels.iter().map(|l| width(l)).chain(all_groups().map(|g| width(&of_group(g)))).chain([width(model) * 1.08, if prediction.is_some() { width(&predicted) } else { 0.0 }]).fold(0.0, f64::max).min(300.0) + 18.0;
     let values_title = format!("{} [{level}% CI]", scale.symbol());
     let texts: Vec<String> = studies.iter().map(|s| estimate_text(shown(interval(s)), decimals, bare)).collect();
     let summary_text = estimate_text(a.reported, decimals, bare);
     let predicted_text = prediction.map(|p| format!("[{}, {}]", num(scale.reported(p.lower), decimals, bare), num(scale.reported(p.upper), decimals, bare)));
     let weight_w = if look.weights { 66.0 } else { 0.0 };
-    let value_w = if look.values { texts.iter().chain([&summary_text, &values_title]).map(|t| width(t) * 1.08).fold(0.0, f64::max) + 16.0 } else { 0.0 };
+    let value_w = if look.values { texts.iter().cloned().chain(all_groups().map(|g| estimate_text(g.reported, decimals, bare))).chain([summary_text.clone(), values_title.clone()]).map(|t| width(&t) * 1.08).fold(0.0, f64::max) + 16.0 } else { 0.0 };
     let x0 = MARGIN + label_w;
     let (x1, w) = (x0 + PLOT, x0 + PLOT + 12.0 + weight_w + value_w + MARGIN);
 
     // The axis covers every interval, unless the person set its ends. Extreme intervals then end in an arrow.
     let null = scale.has_null().then_some(0.0);
-    let all = studies.iter().flat_map(|s| [s.lower, s.upper]).chain([a.summary.lower, a.summary.upper]).chain(prediction.iter().flat_map(|p| [p.lower, p.upper])).map(place).chain(null);
+    let all = studies.iter().flat_map(|s| [s.lower, s.upper]).chain([a.summary.lower, a.summary.upper]).chain(all_groups().flat_map(|g| [g.summary.lower, g.summary.upper])).chain(prediction.iter().flat_map(|p| [p.lower, p.upper])).map(place).chain(null);
     let (mut lo, mut hi) = all.fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), v| (l.min(v), h.max(v)));
     let own = |v: Option<f64>| v.map(|v| if ratio { v.ln() } else { v }).filter(|v| v.is_finite());
     let (min, max) = (own(look.min), own(look.max));
@@ -280,14 +331,19 @@ pub fn forest(a: &Analysis, look: &ForestLook) -> Plot {
 
     let top = MARGIN + 26.0;
     let extra = 1 + usize::from(prediction.is_some());
-    let base = top + ROW * (studies.len() + extra) as f64 + 10.0;
+    let base = top + ROW * (lines.len() + extra) as f64 + 10.0;
     let sides = !look.left.trim().is_empty() || !look.right.trim().is_empty();
     let after = base + 42.0 + if sides { 18.0 } else { 0.0 };
-    let height = after + if look.heterogeneity { 32.0 } else { 10.0 };
+    let height = after + if look.heterogeneity { 32.0 } else { 10.0 } + if groups.is_some() { 18.0 } else { 0.0 };
     let axis_title = if look.axis.trim().is_empty() { scale.reported_title() } else { look.axis.trim() };
     let mut alt = format!("Forest plot of {} effect sizes ({}). {model}: {summary_text}.", studies.len(), axis_title);
     if let Some(p) = &predicted_text {
         let _ = write!(alt, " {predicted}: {p}.");
+    }
+
+    if let Some(g) = groups {
+        let each: Vec<String> = g.groups.iter().map(|g| format!("{}, {}", g.name, estimate_text(g.reported, decimals, bare))).collect();
+        let _ = write!(alt, " Subgroups by {}: {}.", g.name, each.join("; "));
     }
 
     let mut o = open(w, height, &alt);
@@ -336,8 +392,38 @@ pub fn forest(a: &Analysis, look: &ForestLook) -> Plot {
     };
     let row_y = |i: usize| top + ROW * (i as f64 + 0.5);
     let most = studies.iter().map(|s| s.weight).fold(1e-12, f64::max);
-    for (i, s) in studies.iter().enumerate() {
-        let y = row_y(i);
+    let diamond = |o: &mut String, name: &str, i: Interval, text: &str, y: f64, open: bool| {
+        let _ = write!(o, "<g font-weight=\"bold\"><text x=\"{MARGIN}\" y=\"{:.1}\">{}</text>", y + 4.5, xml(&fit(name, label_w - 14.0)));
+        if look.values {
+            let _ = write!(o, "<text x=\"{value_x:.1}\" y=\"{:.1}\" text-anchor=\"end\">{text}</text>", y + 4.5);
+        }
+        o.push_str("</g>");
+        let (l, m, h) = (place(i.lower), place(i.estimate), place(i.upper));
+        let color = look.style.summary();
+        if h < ax.d0 || l > ax.d1 {
+            line(o, i, y, color, 2.0);
+        } else {
+            let c = |v: f64| ax.at(v.clamp(ax.d0, ax.d1));
+            let fill = if open { "#fff" } else { color };
+            let _ = write!(o, "<polygon points=\"{:.2},{y:.1} {:.2},{:.1} {:.2},{y:.1} {:.2},{:.1}\" fill=\"{fill}\" stroke=\"{color}\"/>", c(l), c(m), y - 7.0, c(h), c(m), y + 7.0);
+        }
+    };
+    for (row, l) in lines.iter().enumerate() {
+        let y = row_y(row);
+        let i = match (l, groups) {
+            (Line::Study(i), _) => *i,
+            (Line::Heading(g), Some(all)) => {
+                let _ = write!(o, "<text x=\"{MARGIN}\" y=\"{:.1}\" font-weight=\"bold\">{}</text>", y + 4.5, xml(&fit(&all.groups[*g].name, label_w - 14.0)));
+                continue;
+            }
+            (Line::Summary(g), Some(all)) => {
+                let g = &all.groups[*g];
+                diamond(&mut o, &of_group(g), g.summary, &estimate_text(g.reported, decimals, bare), y, true);
+                continue;
+            }
+            _ => continue,
+        };
+        let s = studies[i];
         let _ = write!(o, "<text x=\"{MARGIN}\" y=\"{:.1}\">{}</text>", y + 4.5, xml(&fit(&labels[i], label_w - 14.0)));
         line(&mut o, interval(s), y, "#000", 1.0);
         let at = place(s.effect.y);
@@ -352,19 +438,8 @@ pub fn forest(a: &Analysis, look: &ForestLook) -> Plot {
             let _ = write!(o, "<text x=\"{value_x:.1}\" y=\"{:.1}\" text-anchor=\"end\">{}</text>", y + 4.5, texts[i]);
         }
     }
-    let y = row_y(studies.len()) + 4.0;
-    let _ = write!(o, "<g font-weight=\"bold\"><text x=\"{MARGIN}\" y=\"{:.1}\">{model}</text>", y + 4.5);
-    if look.values {
-        let _ = write!(o, "<text x=\"{value_x:.1}\" y=\"{:.1}\" text-anchor=\"end\">{summary_text}</text>", y + 4.5);
-    }
-    o.push_str("</g>");
-    let (l, m, h) = (place(a.summary.lower), place(a.summary.estimate), place(a.summary.upper));
-    if h < ax.d0 || l > ax.d1 {
-        line(&mut o, a.summary, y, look.style.summary(), 2.0);
-    } else {
-        let c = |v: f64| ax.at(v.clamp(ax.d0, ax.d1));
-        let _ = write!(o, "<polygon points=\"{:.2},{y:.1} {:.2},{:.1} {:.2},{y:.1} {:.2},{:.1}\" fill=\"{}\"/>", c(l), c(m), y - 7.0, c(h), c(m), y + 7.0, look.style.summary());
-    }
+    let y = row_y(lines.len()) + 4.0;
+    diamond(&mut o, model, a.summary, &summary_text, y, false);
     if let (Some(p), Some(t)) = (prediction, &predicted_text) {
         let y = y + ROW;
         let _ = write!(o, "<text x=\"{MARGIN}\" y=\"{:.1}\">{predicted}</text>", y + 4.5);
@@ -374,10 +449,22 @@ pub fn forest(a: &Analysis, look: &ForestLook) -> Plot {
         }
     }
     if look.heterogeneity {
-        let _ = write!(o, "<text x=\"{MARGIN}\" y=\"{:.1}\" font-size=\"12\">{}</text>", height - 10.0, spans(&format!("Heterogeneity: {}", heterogeneity_text(a))));
+        let _ = write!(o, "<text x=\"{MARGIN}\" y=\"{:.1}\" font-size=\"12\">{}</text>", height - if groups.is_some() { 28.0 } else { 10.0 }, spans(&format!("Heterogeneity: {}", heterogeneity_text(a))));
+    }
+    if let Some(g) = groups {
+        let _ = write!(o, "<text x=\"{MARGIN}\" y=\"{:.1}\" font-size=\"12\">{}</text>", height - 10.0, spans(&format!("Differences between subgroups: {}", test_text(&g.between))));
     }
     o.push_str("</svg>");
     Plot { svg: o, alt }
+}
+
+/// "*Q*(2) = 6.10, *p* = .047", or an *F* with the Knapp-Hartung adjustment.
+pub fn test_text(t: &Test) -> String {
+    let n = num(t.statistic, 2, false);
+    match t.df2 {
+        Some(d) => format!("*F*({}, {}) = {n}, {}", short(t.df), short(d), p_words(t.p)),
+        None => format!("*Q*({}) = {n}, {}", short(t.df), p_words(t.p)),
+    }
 }
 
 /// "*Q*(9) = 23.10, *p* = .006, *I*² = 61.0%, τ² = 0.03".
@@ -398,24 +485,30 @@ pub fn funnel(a: &Analysis, look: &FunnelLook) -> Plot {
     let contours = look.contours && scale.has_null();
     let points: Vec<(f64, f64)> = a.studies.iter().map(|s| (s.effect.y, s.effect.v.sqrt())).collect();
     let center = a.summary.estimate;
+    let (y, v): (Vec<f64>, Vec<f64>) = a.studies.iter().map(|s| (s.effect.y, s.effect.v)).unzip();
+    let added = if look.filled && y.len() > 2 { trim_fill(&y, &v, &a.settings) } else { None };
+    let open_points: Vec<(f64, f64)> = added.iter().flat_map(|t| &t.filled).map(|(e, v)| (*e, v.sqrt())).collect();
     let most = points.iter().map(|p| p.1).fold(0.0, f64::max);
     let ys = ticks(0.0, most * 1.02, 5);
     let ymax = ys[ys.len() - 1];
     let z = 1.959_963_984_540_054;
-    let reach = points.iter().map(|p| p.0).chain([center - z * ymax, center + z * ymax]).chain(contours.then_some(0.0));
+    let reach = points.iter().chain(&open_points).map(|p| p.0).chain([center - z * ymax, center + z * ymax]).chain(contours.then_some(0.0));
     let (lo, hi) = reach.fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), v| (l.min(v), h.max(v)));
     let xs = if ratio { ratio_ticks(lo, hi) } else { ticks(lo, hi, 6) };
     let foot = if contours { 92.0 } else { 62.0 };
     let x = Axis { d0: xs[0], d1: xs[xs.len() - 1], p0: 74.0, p1: W - 20.0 };
     let y = Axis { d0: 0.0, d1: ymax, p0: 16.0, p1: H - foot };
     let title = if look.axis.trim().is_empty() { scale.funnel_title() } else { look.axis.trim() };
-    let alt = format!(
+    let mut alt = format!(
         "{} of {} effect sizes ({title}) against their standard errors, centered on the summary estimate of {}. {} fall outside the 95% limits.",
         if contours { "Contour-enhanced funnel plot" } else { "Funnel plot" },
         points.len(),
         num(scale.reported(center), 2, scale.bare()),
         points.iter().filter(|(e, s)| (e - center).abs() > z * s).count()
     );
+    if let Some(t) = &added {
+        let _ = write!(alt, " Trim and fill added {} on the {}.", t.added, t.side);
+    }
     let mut o = open(W, H, &alt);
     let (left, right, up, down) = (x.p0, x.p1, y.p0, y.p1);
     if contours {
@@ -471,8 +564,72 @@ pub fn funnel(a: &Analysis, look: &FunnelLook) -> Plot {
     for (e, s) in &points {
         let _ = write!(o, "<circle cx=\"{:.2}\" cy=\"{:.2}\" r=\"4.5\" fill=\"{}\" stroke=\"#fff\" stroke-width=\"0.75\"/>", x.at(*e), y.at(*s), look.style.mark());
     }
+    for (e, s) in &open_points {
+        let _ = write!(o, "<circle cx=\"{:.2}\" cy=\"{:.2}\" r=\"4.5\" fill=\"#fff\" stroke=\"{}\" stroke-width=\"1.25\"/>", x.at(*e), y.at(*s), look.style.mark());
+    }
     o.push_str("</svg>");
     Plot { svg: o, alt }
+}
+
+/// The effect sizes against a number moderator, sized by weight, with the regression line.
+pub fn bubble(a: &Analysis, look: &BubbleLook) -> Result<Plot> {
+    const W: f64 = 640.0;
+    const H: f64 = 440.0;
+    let none = "A bubble plot needs a moderator in numbers in the meta-regression.";
+    let r = a.regression.as_ref().ok_or(none)?;
+    let m = look.moderator.as_ref().and_then(|id| r.lines.iter().find(|l| l.column == *id)).or(r.lines.first()).ok_or(none)?;
+    let scale = a.settings.scale;
+    let ratio = scale.is_ratio();
+    let place = |v: f64| if ratio { v } else { scale.reported(v) };
+    let (first, last) = m.x.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), v| (l.min(*v), h.max(*v)));
+    let xs = ticks(first, last, 6);
+    let line: Vec<(f64, Interval)> = (0..=60).map(|i| first + (last - first) * f64::from(i) / 60.0).map(|x| (x, m.at(x))).collect();
+    let shown = |i: &Interval| if look.band { [i.lower, i.upper] } else { [i.estimate; 2] };
+    let (lo, hi) = a.studies.iter().map(|s| s.effect.y).chain(line.iter().flat_map(|(_, i)| shown(i))).map(place).fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), v| (l.min(v), h.max(v)));
+    let ys = if ratio { ratio_ticks(lo, hi) } else { ticks(lo, hi, 5) };
+    let x = Axis { d0: xs[0], d1: xs[xs.len() - 1], p0: 74.0, p1: W - 20.0 };
+    let y = Axis { d0: ys[0], d1: ys[ys.len() - 1], p0: H - 62.0, p1: 16.0 };
+    let title = |own: &str, usual: &str| if own.trim().is_empty() { usual.to_string() } else { own.trim().to_string() };
+    let (across, up) = (title(&look.across, &m.name), title(&look.up, scale.reported_title()));
+    let ends = [&line[0], &line[60]].map(|(x, i)| format!("{} at {}", num(scale.reported(i.estimate), 2, scale.bare()), short(*x)));
+    let alt = format!("Bubble plot of {} effect sizes ({up}) against {across}. The regression line runs from {} to {}.", a.studies.len(), ends[0], ends[1]);
+    let mut o = open(W, H, &alt);
+    let (left, right, down, top) = (x.p0, x.p1, y.p0, y.p1);
+    let path = |pick: fn(&Interval) -> f64, back: bool| {
+        let points = line.iter().map(|(v, i)| format!("{:.2},{:.2}", x.at(*v), y.at(place(pick(i)))));
+        if back { points.rev().collect::<Vec<_>>().join(" ") } else { points.collect::<Vec<_>>().join(" ") }
+    };
+    if look.band {
+        let fill = if look.style == Style::Grey { "#E3E3E3" } else { "#EDEAFB" };
+        let _ = write!(o, "<polygon points=\"{} {}\" fill=\"{fill}\"/>", path(|i| i.lower, false), path(|i| i.upper, true));
+    }
+    let _ = write!(o, "<g stroke=\"#000\"><line x1=\"{left}\" y1=\"{top}\" x2=\"{left}\" y2=\"{down}\"/><line x1=\"{left}\" y1=\"{down}\" x2=\"{right}\" y2=\"{down}\"/>");
+    for v in &xs {
+        let _ = write!(o, "<line x1=\"{p:.2}\" y1=\"{down}\" x2=\"{p:.2}\" y2=\"{}\"/>", down + 5.0, p = x.at(*v));
+    }
+    for v in &ys {
+        let _ = write!(o, "<line x1=\"{}\" y1=\"{p:.2}\" x2=\"{left}\" y2=\"{p:.2}\"/>", left - 5.0, p = y.at(*v));
+    }
+    o.push_str("</g>");
+    for v in &xs {
+        let _ = write!(o, "<text x=\"{:.2}\" y=\"{}\" text-anchor=\"middle\">{}</text>", x.at(*v), down + 19.0, tick_text(*v, xs[1] - xs[0], false));
+    }
+    for v in &ys {
+        let t = if ratio { ratio_text(*v) } else { tick_text(*v, ys[1] - ys[0], scale.bare()) };
+        let _ = write!(o, "<text x=\"{}\" y=\"{:.2}\" text-anchor=\"end\">{t}</text>", left - 9.0, y.at(*v) + 4.5);
+    }
+    let _ = write!(o, "<text x=\"{:.1}\" y=\"{}\" text-anchor=\"middle\">{}</text>", (left + right) / 2.0, down + 42.0, xml(&across));
+    let _ = write!(o, "<text transform=\"translate(18 {:.1}) rotate(-90)\" text-anchor=\"middle\">{}</text>", (top + down) / 2.0, xml(&up));
+    let most = a.studies.iter().map(|s| s.weight).fold(1e-12, f64::max);
+    // The largest first, so that a small bubble is never hidden behind a large one.
+    let mut order: Vec<usize> = (0..a.studies.len()).collect();
+    order.sort_by(|i, j| a.studies[*j].weight.total_cmp(&a.studies[*i].weight));
+    for i in order {
+        let s = &a.studies[i];
+        let _ = write!(o, "<circle cx=\"{:.2}\" cy=\"{:.2}\" r=\"{:.2}\" fill=\"{c}\" fill-opacity=\"0.45\" stroke=\"{c}\"/>", x.at(m.x[i]), y.at(place(s.effect.y)), 3.0 + 10.0 * (s.weight / most).sqrt(), c = look.style.mark());
+    }
+    let _ = write!(o, "<polyline points=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"2\"/></svg>", path(|i| i.estimate, false), look.style.summary());
+    Ok(Plot { svg: o, alt })
 }
 
 /// A legend entry with its p in italics.
@@ -577,7 +734,7 @@ mod tests {
         let pr = analysis(Measure::Proportion, Scale::LogitProportion, ["study", "events", "n", "notes"], &[["A", "5", "50", ""], ["B", "0", "20", ""]]);
         for a in [&or, &pr, &correlations()] {
             for style in [Style::Grey, Style::Color] {
-                for svg in [forest(a, &ForestLook { style, ..Default::default() }).svg, funnel(a, &FunnelLook { style, contours: true, axis: String::new() }).svg] {
+                for svg in [forest(a, &ForestLook { style, ..Default::default() }).svg, funnel(a, &FunnelLook { style, contours: true, filled: true, axis: String::new() }).svg] {
                     assert!(!svg.contains("NaN") && !svg.contains("inf"), "{svg}");
                     crate::render::png(&svg).unwrap();
                 }

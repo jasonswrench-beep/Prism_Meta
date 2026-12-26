@@ -67,23 +67,26 @@ fn wls(y: &[f64], w: &[f64], x: &Mat) -> Option<(Vec<f64>, Mat, f64)> {
     Some((beta, inv, rss))
 }
 
-/// P = W − W X (X'WX)⁻¹ X' W.
-fn p_matrix(w: &[f64], x: &Mat, inv: &Mat) -> Mat {
-    let (k, p) = (w.len(), x[0].len());
-    (0..k)
-        .map(|i| {
-            (0..k)
-                .map(|j| {
-                    let h: f64 = (0..p).map(|a| (0..p).map(|b| x[i][a] * inv[a][b] * x[j][b]).sum::<f64>()).sum();
-                    (if i == j { w[i] } else { 0.0 }) - w[i] * h * w[j]
-                })
-                .collect()
-        })
-        .collect()
-}
-
-fn trace(m: &Mat) -> f64 {
-    (0..m.len()).map(|i| m[i][i]).sum()
+/// Two traces of P = W − W X (X'WX)⁻¹ X' W, the matrix the estimators of τ² rest on: tr P and tr P². They come from the
+/// small matrices X'WᵐX, so that hundreds of studies, refitted once for each study left out, stay quick.
+fn p_traces(w: &[f64], x: &Mat, inv: &Mat) -> (f64, f64) {
+    let p = x[0].len();
+    // tr((X'WX)⁻¹ X'WᵐX) for m = 2 and 3, and tr of the square for m = 2.
+    let times = |m: i32| -> Mat {
+        let mut xwx = vec![vec![0.0; p]; p];
+        for (xi, wi) in x.iter().zip(w) {
+            for a in 0..p {
+                for b in 0..p {
+                    xwx[a][b] += xi[a] * wi.powi(m) * xi[b];
+                }
+            }
+        }
+        (0..p).map(|a| (0..p).map(|b| (0..p).map(|c| inv[a][c] * xwx[c][b]).sum()).collect()).collect()
+    };
+    let trace = |m: &Mat| (0..p).map(|a| m[a][a]).sum::<f64>();
+    let two = times(2);
+    let square: f64 = (0..p).map(|a| (0..p).map(|b| two[a][b] * two[b][a]).sum::<f64>()).sum();
+    (w.iter().sum::<f64>() - trace(&two), w.iter().map(|z| z * z).sum::<f64>() - 2.0 * trace(&times(3)) + square)
 }
 
 /// The generalized Q statistic at τ²: Σ w (y − ŷ)² with w = 1/(v + τ²).
@@ -128,16 +131,15 @@ pub fn fit(y: &[f64], v: &[f64], x: &Mat, method: Method, knha: bool) -> Option<
     let kp = (k - p) as f64;
     let w0: Vec<f64> = v.iter().map(|vi| 1.0 / vi).collect();
     let (_, inv0, qe) = wls(y, &w0, x)?;
-    let p0 = p_matrix(&w0, x, &inv0);
-    let tr_p0 = trace(&p0);
+    let (tr_p0, tr_p0_2) = p_traces(&w0, x, &inv0);
     let tau2 = match method {
         Method::Fe => 0.0,
         Method::Dl => ((qe - kp) / tr_p0).max(0.0),
         Method::He => {
             let ones = vec![1.0; k];
             let (_, inv, rss) = wls(y, &ones, x)?;
-            let pm = p_matrix(&ones, x, &inv);
-            let tr_pv: f64 = (0..k).map(|i| pm[i][i] * v[i]).sum();
+            let leverage = |xi: &[f64]| -> f64 { (0..p).map(|a| (0..p).map(|b| xi[a] * inv[a][b] * xi[b]).sum::<f64>()).sum() };
+            let tr_pv: f64 = (0..k).map(|i| (1.0 - leverage(&x[i])) * v[i]).sum();
             ((rss - tr_pv) / kp).max(0.0)
         }
         Method::Sj => {
@@ -156,9 +158,9 @@ pub fn fit(y: &[f64], v: &[f64], x: &Mat, method: Method, knha: bool) -> Option<
                 let (score, info) = if method == Method::Ml {
                     (-0.5 * w.iter().sum::<f64>() + 0.5 * (0..k).map(|i| w[i] * w[i] * r[i] * r[i]).sum::<f64>(), 0.5 * w.iter().map(|x| x * x).sum::<f64>())
                 } else {
-                    let pm = p_matrix(&w, x, &inv);
+                    let (tr_p, tr_p2) = p_traces(&w, x, &inv);
                     let py: Vec<f64> = (0..k).map(|i| w[i] * r[i]).collect();
-                    (-0.5 * trace(&pm) + 0.5 * py.iter().map(|z| z * z).sum::<f64>(), 0.5 * pm.iter().flatten().map(|z| z * z).sum::<f64>())
+                    (-0.5 * tr_p + 0.5 * py.iter().map(|z| z * z).sum::<f64>(), 0.5 * tr_p2)
                 };
                 let next = (t + score / info).max(0.0);
                 let done = (next - t).abs() <= 1e-14 * t.max(1e-10);
@@ -172,17 +174,14 @@ pub fn fit(y: &[f64], v: &[f64], x: &Mat, method: Method, knha: bool) -> Option<
     };
     let w: Vec<f64> = v.iter().map(|vi| 1.0 / (vi + tau2)).collect();
     let (beta, inv, rss) = wls(y, &w, x)?;
-    let pm = p_matrix(&w, x, &inv);
     let s2 = if knha { rss / kp } else { 1.0 };
     let vb: Mat = inv.iter().map(|r| r.iter().map(|z| z * s2).collect()).collect();
-    let sum_pp: f64 = pm.iter().flatten().map(|z| z * z).sum();
     let tau2_se = match method {
         Method::Fe => f64::NAN,
         Method::Ml => (2.0 / w.iter().map(|z| z * z).sum::<f64>()).sqrt(),
-        Method::Reml => (2.0 / sum_pp).sqrt(),
+        Method::Reml => (2.0 / p_traces(&w, x, &inv).1).sqrt(),
         Method::Dl => {
-            let s0: f64 = p0.iter().flatten().map(|z| z * z).sum();
-            (1.0 / (tr_p0 * tr_p0) * (2.0 * kp + 4.0 * tau2 * tr_p0 + 2.0 * tau2 * tau2 * s0)).sqrt()
+            (1.0 / (tr_p0 * tr_p0) * (2.0 * kp + 4.0 * tau2 * tr_p0 + 2.0 * tau2 * tau2 * tr_p0_2)).sqrt()
         }
         Method::Pm => (2.0 * (k * k) as f64 / kp / w.iter().sum::<f64>().powi(2)).sqrt(),
         Method::He | Method::Sj => f64::NAN,
