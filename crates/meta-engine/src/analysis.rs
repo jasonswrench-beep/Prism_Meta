@@ -171,7 +171,8 @@ pub fn analyze(project: &Project, settings: &Settings) -> Result<Analysis> {
     }
     let k = used.len();
     if k < 2 {
-        return Err(format!("A meta-analysis needs at least 2 usable effect sizes. This one has {k}."));
+        let first = skipped.iter().find(|s| !s.by_choice).map(|s| format!(" {} isn't used: {}", s.label, s.why)).unwrap_or_default();
+        return Err(format!("A meta-analysis needs at least 2 usable effect sizes. This one has {k}.{first}"));
     }
     let y: Vec<f64> = used.iter().map(|(_, e)| e.y).collect();
     let v: Vec<f64> = used.iter().map(|(_, e)| e.v).collect();

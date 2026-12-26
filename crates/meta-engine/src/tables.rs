@@ -90,7 +90,8 @@ pub fn summary(a: &Analysis) -> Table {
     let mut rows: Vec<Vec<String>> = Vec::new();
     let mut add = |name: String, value: String, interval: String| rows.push(vec![name, value, interval]);
     add("Effect sizes (*k*)".into(), a.studies.len().to_string(), String::new());
-    add(format!("Summary effect ({})", symbol(a.settings.scale)), num(a.reported.estimate, 2, bare), range(a.reported, 2, bare));
+    let which = if a.settings.scale == Scale::Given { String::new() } else { format!(" ({})", symbol(a.settings.scale)) };
+    add(format!("Summary effect{which}"), num(a.reported.estimate, 2, bare), range(a.reported, 2, bare));
     let se = if a.reported_name.is_some() { format!("Standard error ({})", scale_words(a.settings.scale)) } else { "Standard error".into() };
     add(se, num(a.se, 3, false), String::new());
     let test = a.statistic_df.map_or("*z*".to_string(), |d| format!("*t*({})", short(d)));
@@ -251,6 +252,14 @@ pub fn bias(a: &Analysis, b: &Bias) -> Table {
     }
     if matches!(s, Scale::HedgesG | Scale::CohenD | Scale::LogOddsRatio | Scale::LogRiskRatio | Scale::LogitProportion | Scale::Proportion | Scale::RiskDifference) {
         note += " For this kind of effect size, the standard error depends partly on the effect itself, which can make these tests find a pattern without any bias.";
+    }
+    if let (Some(own), Some(fixed)) = (&b.trim_fill, &b.trim_fill_fixed) {
+        note += " Trim and fill looked for missing effect sizes with the random-effects model.";
+        if (own.added, own.side) != (fixed.added, fixed.side) {
+            let i = reported(s, fixed.summary);
+            let (n, with) = if fixed.added > 0 { (format!("{} ({})", fixed.added, fixed.side), "with them") } else { ("none".into(), "then") };
+            note += &format!(" Some programs use a fixed-effect model for that step. It adds {n} here, and the summary {with} is {}, {}% CI {}.", num(i.estimate, 2, s.bare()), level(a), range(i, 2, s.bare()));
+        }
     }
     if b.fail_safe.is_some() {
         note += " Fail-safe *N* is shown because readers may ask for it. It isn't recommended: it rests on *p* values alone, and assumes that unpublished studies average no effect.";

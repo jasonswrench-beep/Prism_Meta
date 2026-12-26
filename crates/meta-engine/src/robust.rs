@@ -43,6 +43,8 @@ pub struct Bias {
     /// Kendall's τ between the effect sizes and their variances, and its p value.
     pub rank: Option<(f64, f64)>,
     pub trim_fill: Option<TrimFill>,
+    /// The same, but with a fixed-effect model to find the missing effect sizes. Only for a random-effects analysis.
+    pub trim_fill_fixed: Option<TrimFill>,
     /// Rosenthal's fail-safe N, where no effect has a meaning.
     pub fail_safe: Option<f64>,
 }
@@ -63,7 +65,9 @@ pub fn bias(a: &Analysis) -> Result<Bias, String> {
     let se: Vec<f64> = v.iter().map(|x| x.sqrt()).collect();
     let small = |x: &[f64]| small_study(&y, &v, x, a.settings.level);
     let (pet, egger) = small(&se).unzip();
-    Ok(Bias { egger, pet, peese: small(&v).map(|r| r.0), rank: rank(&y, &v), trim_fill: trim_fill(&y, &v, &a.settings), fail_safe: a.settings.scale.has_null().then(|| fail_safe(&y, &se)) })
+    Ok(Bias { egger, pet, peese: small(&v).map(|r| r.0), rank: rank(&y, &v), trim_fill: trim_fill(&y, &v, &a.settings, a.settings.method),
+        trim_fill_fixed: if a.settings.method == Method::Fe { None } else { trim_fill(&y, &v, &a.settings, Method::Fe) },
+        fail_safe: a.settings.scale.has_null().then(|| fail_safe(&y, &se)) })
 }
 
 /// A regression of the effect sizes on `x`, weighted by precision, with the spread estimated: the intercept and slope.
@@ -93,12 +97,12 @@ fn fail_safe(y: &[f64], se: &[f64]) -> f64 {
     ((z / norm_quantile(0.95)).powi(2) - y.len() as f64).max(0.0).ceil()
 }
 
-/// Duval and Tweedie's trim and fill with the L0 estimator, from PrismStatistics (crates/prism-engine/src/analysis/meta.rs).
-pub fn trim_fill(y: &[f64], v: &[f64], settings: &Settings) -> Option<TrimFill> {
+/// Duval and Tweedie's (2000, Biometrics, 56, 455-463) trim and fill with the L0 estimator, from PrismStatistics (crates/prism-engine/src/analysis/meta.rs).
+/// `finding` is the model that finds the missing effect sizes. The summary with them always uses the analysis's own.
+pub fn trim_fill(y: &[f64], v: &[f64], settings: &Settings, finding: Method) -> Option<TrimFill> {
     let k = y.len();
-    let summary = |y: &[f64], v: &[f64], adjusted: bool| fit(y, v, &ones(y.len()), settings.method, adjusted);
     // The side: where the regression on the standard error says studies are missing.
-    let right = fit(y, v, &v.iter().map(|v| vec![1.0, v.sqrt()]).collect(), settings.method, false)?.beta[1] < 0.0;
+    let right = fit(y, v, &v.iter().map(|v| vec![1.0, v.sqrt()]).collect(), finding, false)?.beta[1] < 0.0;
     let sign = if right { -1.0 } else { 1.0 };
     let mut order: Vec<usize> = (0..k).collect();
     order.sort_by(|&a, &b| (sign * y[a]).total_cmp(&(sign * y[b])));
@@ -114,7 +118,7 @@ pub fn trim_fill(y: &[f64], v: &[f64], settings: &Settings) -> Option<TrimFill> 
         if rounds > 100 {
             return None;
         }
-        center = summary(&ys[..k - added], &vs[..k - added], false)?.beta[0];
+        center = fit(&ys[..k - added], &vs[..k - added], &ones(k - added), finding, false)?.beta[0];
         let off: Vec<f64> = ys.iter().map(|y| y - center).collect();
         let mut by_size: Vec<usize> = (0..k).collect();
         by_size.sort_by(|&a, &b| off[a].abs().total_cmp(&off[b].abs()).then(a.cmp(&b)));
@@ -127,7 +131,7 @@ pub fn trim_fill(y: &[f64], v: &[f64], settings: &Settings) -> Option<TrimFill> 
     // The most extreme studies, mirrored about the summary of the others.
     let filled: Vec<(f64, f64)> = (k - added..k).map(|i| (sign * (2.0 * center - ys[i]), vs[i])).collect();
     let all = |own: &[f64], new: fn(&(f64, f64)) -> f64| own.iter().copied().chain(filled.iter().map(new)).collect::<Vec<f64>>();
-    let f = summary(&all(y, |p| p.0), &all(v, |p| p.1), settings.knapp_hartung)?;
+    let f = fit(&all(y, |p| p.0), &all(v, |p| p.1), &ones(k + added), settings.method, settings.knapp_hartung)?;
     let tail = 1.0 - (1.0 - settings.level) / 2.0;
     let se = f.vb[0][0].sqrt();
     let half = se * if settings.knapp_hartung { t_quantile(tail, f.df) } else { norm_quantile(tail) };

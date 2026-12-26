@@ -37,16 +37,27 @@ fn para(style: &str, body: &str) -> String {
     format!("<w:p><w:pPr><w:pStyle w:val=\"{style}\"/></w:pPr>{body}</w:p>")
 }
 
-/// Column widths that fit the longest text in each, in twentieths of a point, within the page's 6.5 inches.
+/// Column widths that fit the longest text in each, in twentieths of a point, within the page's 6.5 inches. When that is
+/// too wide, the columns whose text can go over two lines give way first, so that no word or number is broken.
 fn widths(t: &Table) -> Vec<usize> {
     const PAGE: usize = 9360;
-    let longest = |i: usize| t.rows.iter().chain([&t.columns]).filter_map(|r| r.get(i)).map(|c| c.chars().count()).max().unwrap_or(0);
-    let mut w: Vec<usize> = (0..t.columns.len()).map(|i| (longest(i) * 125 + 200).clamp(900, 4000)).collect();
-    let total: usize = w.iter().sum();
-    if total > PAGE {
-        w.iter_mut().for_each(|x| *x = *x * PAGE / total);
+    // Capitals are wider than the other letters.
+    let letter = |c: char| if c == '*' { 0 } else if c.is_uppercase() { 165 } else { 125 };
+    let width = |s: &str| (s.chars().map(letter).sum::<usize>() + 160).clamp(900, 4000);
+    let word = |s: &str| s.split_whitespace().map(width).max().unwrap_or(900);
+    let widest = |i: usize, of: &dyn Fn(&str) -> usize| t.rows.iter().chain([&t.columns]).filter_map(|r| r.get(i)).map(|c| of(c)).max().unwrap_or(900);
+    // An interval or a p value stays on one line.
+    let least = |s: &str| if s.contains(char::is_alphabetic) { word(s) } else { width(s) };
+    let full: Vec<usize> = (0..t.columns.len()).map(|i| widest(i, &width)).collect();
+    let narrow: Vec<usize> = (0..t.columns.len()).map(|i| widest(i, &least)).collect();
+    let (total, floor): (usize, usize) = (full.iter().sum(), narrow.iter().sum());
+    if total <= PAGE {
+        full
+    } else if floor >= PAGE {
+        narrow.iter().map(|w| w * PAGE / floor).collect()
+    } else {
+        full.iter().zip(&narrow).map(|(f, n)| n + (f - n) * (PAGE - floor) / (total - floor)).collect()
     }
-    w
 }
 
 fn table(t: &Table, number: usize) -> String {
@@ -154,4 +165,21 @@ pub fn document(title: &str, parts: &[Part]) -> Result<Vec<u8>> {
         zip.write_all(bytes).map_err(|e| failed(e.to_string()))?;
     }
     Ok(zip.finish().map_err(|e| failed(e.to_string()))?.into_inner())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wide_tables_break_between_words_only() {
+        let row = |c: [&str; 7]| c.map(String::from).to_vec();
+        let columns = row(["Study", "Residual", "DFFITS", "Cook's *D*", "Covariance ratio", "Hat value", "Flag"]);
+        let t = Table { title: String::new(), columns, rows: vec![row(["Hazlett-Stevens & Oren", "−0.14", "−0.09", "0.01", "1.15", "0.06", "Outlier, influential"])], note: String::new() };
+        let w = widths(&t);
+        assert!(w.iter().sum::<usize>() <= 9360, "{w:?}");
+        for (w, word) in w.iter().zip(["Hazlett-Stevens", "Residual", "DFFITS", "Cook's", "Covariance", "value", "influential"]) {
+            assert!(*w >= word.len() * 125 + 160, "{word}: {w}");
+        }
+    }
 }
