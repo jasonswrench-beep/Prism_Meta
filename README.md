@@ -5,8 +5,7 @@
 A desktop program for meta-analysis. It combines effect sizes from many studies into a summary estimate and draws
 forest and funnel plots. Part of the PrismOpenResearch suite.
 
-> **Status: early build, not yet released or tried on Windows.** The results are
-> [checked against R's metafor](docs/validation.md).
+> **Status: early build, not yet released.** The results are [checked against R's metafor](docs/validation.md).
 
 What it does now:
 
@@ -39,6 +38,9 @@ cargo run -p meta-cli                         # then open http://127.0.0.1:4327
 
 Test with `cargo test` and `npm --prefix app/ui run typecheck`.
 
+On Windows, `app\BUILD-INSTALLER.ps1 -Test` makes an installer to try out. [Making a Windows
+installer](docs/releasing.md) covers releases.
+
 ## What is where
 
 | Path | Contents |
@@ -48,7 +50,7 @@ Test with `cargo test` and `npm --prefix app/ui run typecheck`.
 | `crates/meta-cli` | `prism-meta-dev`, the browser test server |
 | `app/src-tauri` | The desktop window and the Windows installer's settings |
 | `app/ui` | The interface, in React and TypeScript |
-| `docs` | [Technical choices](docs/technical-choices.md), [file formats](docs/file-formats.md) and [validation](docs/validation.md) |
+| `docs` | [Technical choices](docs/technical-choices.md), [file formats](docs/file-formats.md), [validation](docs/validation.md) and [releasing](docs/releasing.md) |
 
 ## License
 
