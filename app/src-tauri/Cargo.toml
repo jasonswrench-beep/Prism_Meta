@@ -1,0 +1,27 @@
+[package]
+name = "prism-meta"
+version = "0.1.0"
+description = "The Prism Meta desktop app: a Tauri window around the engine and the React interface."
+edition = "2021"
+rust-version = "1.92"
+license = "Apache-2.0"
+authors = ["Prism Meta contributors"]
+publish = false
+
+# Its own Cargo workspace, as in PrismStatistics, so the engine's tests stay fast and free of any window toolkit.
+[workspace]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+meta-api = { path = "../../crates/meta-api" }
+serde_json = "1"
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = true

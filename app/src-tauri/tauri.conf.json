@@ -1,0 +1,48 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Prism Meta",
+  "mainBinaryName": "prism-meta",
+  "version": "0.1.0",
+  "identifier": "io.github.jasonswrench-beep.prismmeta",
+  "build": {
+    "frontendDist": "../ui/dist",
+    "devUrl": "http://localhost:5327",
+    "beforeDevCommand": { "script": "npm run dev", "cwd": "../ui" },
+    "beforeBuildCommand": { "script": "npm run build", "cwd": "../ui" }
+  },
+  "app": {
+    "windows": [{ "title": "Prism Meta", "width": 1360, "height": 860, "minWidth": 960, "minHeight": 600 }],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "publisher": "Prism Meta contributors",
+    "copyright": "Copyright 2026 Prism Meta contributors. Apache License 2.0.",
+    "category": "Education",
+    "shortDescription": "Combine study results and explore differences.",
+    "longDescription": "Prism Meta combines effect sizes from many studies into a summary estimate and explains the differences between them.",
+    "fileAssociations": [
+      {
+        "ext": ["pmeta"],
+        "name": "Prism Meta project",
+        "description": "Prism Meta project",
+        "role": "Editor",
+        "mimeType": "application/x-prism-meta-project"
+      }
+    ],
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico", "icons/icon.icns"],
+    "licenseFile": "../../LICENSE",
+    "windows": {
+      "nsis": {
+        "installerHooks": "installer-hooks.nsh",
+        "installMode": "currentUser",
+        "displayLanguageSelector": false,
+        "installerIcon": "icons/icon.ico",
+        "startMenuFolder": "PrismOpenResearch"
+      }
+    }
+  }
+}

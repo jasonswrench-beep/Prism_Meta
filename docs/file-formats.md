@@ -1,0 +1,51 @@
+# File formats
+
+Both files are JSON in UTF-8. Prism Meta refuses a file whose format it doesn't
+know or whose version is newer than it can read.
+
+Version 2 of each added the `proportion` and `mean` measures and the statistics listed after "Also" below. Version 1 files
+still open.
+
+## Project, `.pmeta`, version 2
+
+| Field | Contents |
+|---|---|
+| `format`, `version` | `"prism-meta-project"`, `2` |
+| `saved_by` | The Prism Meta version that saved it, for information only |
+| `project.title` | The project's name |
+| `project.measure` | `correlation`, `mean_difference`, `two_by_two`, `proportion`, `mean` or `computed` |
+| `project.columns` | Each column's `id`, `name`, `kind` (`text` or `number`) and `role` (`label`, `statistic`, `moderator` or `record`) |
+| `project.rows` | Each row's `id`, a number that identifies it, and `cells`, from column id to the text entered. Empty cells are left out |
+
+## Hand-off, `.pmetax`, version 2
+
+Another program writes this to open Prism Meta with data in it: see [the example](examples/handoff.pmetax), whose studies
+are made up.
+
+| Field | Contents |
+|---|---|
+| `format`, `version` | `"prism-meta-handoff"`, `2` |
+| `from` | The name of the program that wrote it |
+| `title` | The new project's name |
+| `measure` | As above. It decides which statistics a row can have |
+| `moderators` | Optional. Each one's `key` (used in the rows), `name` and `kind` |
+| `rows` | One object for each effect size. Values are text, numbers or `null` |
+
+Every row can have `study`, `outcome`, `source` and `notes`, its moderators' keys, and these statistics:
+
+| Measure | Statistics |
+|---|---|
+| `correlation` | `r`, `n`. Also `t`, `p`, `direction`, `b`, `se_b` and `predictors` |
+| `mean_difference` | `mean1`, `sd1`, `n1`, `mean2`, `sd2`, `n2`. Also `d`, `t`, `f`, `p` and `direction`, and for one group measured twice `mean_pre`, `sd_pre`, `mean_post`, `n_pairs` and `r_pairs` |
+| `two_by_two` | `events1`, `n1`, `events2`, `n2` (`n1` and `n2` are group totals). Also `prop1` and `prop2` |
+| `proportion` | `events`, `n`. Also `prop` |
+| `mean` | `mean`, `sd`, `n` |
+| `computed` | `effect`, `se` |
+
+- A row needs only what its study reports. The statistics after "Also" get a column when a row uses them.
+- `t` for a mean difference is from two independent groups. For a correlation it is the correlation's own t, or a
+  regression coefficient's when `predictors` (how many the model had) is given.
+- `f` is from a comparison of two groups. `p` is two-tailed. Neither has a sign, so each needs `direction`, `+` or `-`.
+- Proportions are from 0 to 1.
+
+A key that isn't one of these is an error, so no value is ever dropped without a word.

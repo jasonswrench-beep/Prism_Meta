@@ -1,0 +1,18 @@
+[package]
+name = "meta-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+description = "A local test server that runs Prism Meta's interface in a browser."
+
+[[bin]]
+name = "prism-meta-dev"
+path = "src/main.rs"
+
+[dependencies]
+meta-api = { path = "../meta-api" }
+serde_json.workspace = true
+tiny_http.workspace = true

@@ -1,0 +1,14 @@
+[package]
+name = "meta-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+description = "Prism Meta's engine: projects, study data and hand-off files. The calculations go here too."
+
+[dependencies]
+prismqda-stats.workspace = true
+serde.workspace = true
+serde_json.workspace = true
