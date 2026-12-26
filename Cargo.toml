@@ -10,6 +10,8 @@ license = "Apache-2.0"
 authors = ["Prism Meta contributors"]
 
 [workspace.dependencies]
+# The distributions shared with PrismQDA and PrismStatistics, pinned to the tag PrismStatistics uses.
+prismqda-stats = { git = "https://github.com/jasonswrench-beep/openstage-core", tag = "prismqda-stats-v1.1.0" }
 serde = { version = "1", features = ["derive"] }
 # float_roundtrip: every number in a project reads back as exactly the number saved.
 serde_json = { version = "1", features = ["float_roundtrip"] }

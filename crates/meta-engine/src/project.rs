@@ -19,6 +19,10 @@ pub enum Measure {
     MeanDifference,
     /// Two groups' events and totals, for an odds ratio, risk ratio or risk difference.
     TwoByTwo,
+    /// One group's events and total.
+    Proportion,
+    /// One group's mean, standard deviation and size.
+    Mean,
     /// An effect size already worked out, with its standard error.
     Computed,
 }
@@ -72,6 +76,64 @@ fn column(id: &str, name: &str, kind: Kind, role: Role) -> Column {
     Column { id: id.into(), name: name.into(), kind, role }
 }
 
+/// A statistic a study can report: its column's id and name.
+pub type Statistic = (&'static str, &'static str);
+
+fn statistic(s: &Statistic) -> Column {
+    column(s.0, s.1, if s.0 == "direction" { Kind::Text } else { Kind::Number }, Role::Statistic)
+}
+
+impl Measure {
+    /// The statistics a project of this kind can have: first the usual ones, then those that can be added for studies
+    /// that report something else.
+    pub fn statistics(self) -> &'static [Statistic] {
+        match self {
+            Measure::Correlation => &[
+                ("r", "r"),
+                ("n", "N"),
+                ("t", "t"),
+                ("p", "p (two-tailed)"),
+                ("b", "b"),
+                ("se_b", "SE of b"),
+                ("predictors", "Predictors in the model"),
+                ("direction", "Direction (+ or −)"),
+            ],
+            Measure::MeanDifference => &[
+                ("mean1", "Mean 1"),
+                ("sd1", "SD 1"),
+                ("n1", "n 1"),
+                ("mean2", "Mean 2"),
+                ("sd2", "SD 2"),
+                ("n2", "n 2"),
+                ("d", "Cohen's d"),
+                ("t", "t"),
+                ("f", "F (two groups)"),
+                ("p", "p (two-tailed)"),
+                ("direction", "Direction (+ or −)"),
+                ("mean_pre", "Mean before"),
+                ("sd_pre", "SD before"),
+                ("mean_post", "Mean after"),
+                ("n_pairs", "n (before and after)"),
+                ("r_pairs", "r (before with after)"),
+            ],
+            Measure::TwoByTwo => &[("events1", "Events 1"), ("n1", "Total 1"), ("events2", "Events 2"), ("n2", "Total 2"), ("prop1", "Proportion 1"), ("prop2", "Proportion 2")],
+            Measure::Proportion => &[("events", "Events"), ("n", "Total"), ("prop", "Proportion")],
+            Measure::Mean => &[("mean", "Mean"), ("sd", "SD"), ("n", "n")],
+            Measure::Computed => &[("effect", "Effect size"), ("se", "Standard error")],
+        }
+    }
+
+    /// How many of its statistics a new project starts with.
+    fn usual(self) -> usize {
+        match self {
+            Measure::Correlation | Measure::Proportion | Measure::Computed => 2,
+            Measure::Mean => 3,
+            Measure::TwoByTwo => 4,
+            Measure::MeanDifference => 6,
+        }
+    }
+}
+
 /// A number as people type it in a table: `.45`, `-0.3`, `1,204`, or with the true minus sign.
 pub fn parse_number(text: &str) -> Option<f64> {
     let t = text.trim().replace('\u{2212}', "-");
@@ -98,16 +160,8 @@ fn without_thousands(t: &str) -> Option<String> {
 
 impl Project {
     pub fn new(title: &str, measure: Measure) -> Project {
-        let stat = |id, name| column(id, name, Kind::Number, Role::Statistic);
         let mut columns = vec![column("study", "Study", Kind::Text, Role::Label), column("outcome", "Outcome", Kind::Text, Role::Label)];
-        columns.extend(match measure {
-            Measure::Correlation => vec![stat("r", "r"), stat("n", "N")],
-            Measure::MeanDifference => {
-                vec![stat("mean1", "Mean 1"), stat("sd1", "SD 1"), stat("n1", "n 1"), stat("mean2", "Mean 2"), stat("sd2", "SD 2"), stat("n2", "n 2")]
-            }
-            Measure::TwoByTwo => vec![stat("events1", "Events 1"), stat("n1", "Total 1"), stat("events2", "Events 2"), stat("n2", "Total 2")],
-            Measure::Computed => vec![stat("effect", "Effect size"), stat("se", "Standard error")],
-        });
+        columns.extend(measure.statistics().iter().take(measure.usual()).map(statistic));
         columns.push(column("source", "Page or table", Kind::Text, Role::Record));
         columns.push(column("notes", "Notes", Kind::Text, Role::Record));
         let mut p = Project { title: title.trim().to_string(), measure, columns, rows: vec![] };
@@ -150,6 +204,20 @@ impl Project {
         let id = (1..).map(|i| format!("mod{i}")).find(|id| !self.columns.iter().any(|c| &c.id == id)).expect("ids don't run out");
         let at = self.columns.iter().position(|c| c.role == Role::Record).unwrap_or(self.columns.len());
         self.columns.insert(at, column(&id, name, kind, Role::Moderator));
+        Ok(())
+    }
+
+    /// The statistics this project could still add a column for.
+    pub fn more_statistics(&self) -> Vec<Statistic> {
+        self.measure.statistics().iter().filter(|(id, _)| !self.columns.iter().any(|c| c.id == *id)).copied().collect()
+    }
+
+    /// Adds a column for another statistic, after the statistics already there.
+    pub fn add_statistic(&mut self, id: &str) -> Result<()> {
+        let more = self.more_statistics();
+        let s = more.iter().find(|(i, _)| *i == id).ok_or("That statistic is already in the table, or doesn't belong to this kind of project.")?;
+        let at = self.columns.iter().rposition(|c| c.role == Role::Statistic).map_or(self.columns.len(), |i| i + 1);
+        self.columns.insert(at, statistic(s));
         Ok(())
     }
 

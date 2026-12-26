@@ -9,5 +9,6 @@ publish = false
 description = "Prism Meta's engine: projects, study data and hand-off files. The calculations go here too."
 
 [dependencies]
+prismqda-stats.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -41,7 +41,7 @@ enum Cell {
 
 /// The new project, and the name of the program it came from.
 pub fn from_bytes(bytes: &[u8]) -> Result<(Project, String)> {
-    check_header(bytes, "prism-meta-handoff", 1, "Prism Meta hand-off file")?;
+    check_header(bytes, "prism-meta-handoff", 2, "Prism Meta hand-off file")?;
     let h: Handoff = serde_json::from_slice(bytes).map_err(|e| format!("The hand-off file can't be read: {e}"))?;
     let mut p = Project::new(&h.title, h.measure);
     // Row keys are column ids for the standard columns, and the file's own keys for its moderators.
@@ -52,6 +52,15 @@ pub fn from_bytes(bytes: &[u8]) -> Result<(Project, String)> {
         let id = p.columns.iter().map(|c| c.id.clone()).find(|id| !before.contains(id)).expect("a column was just added");
         if ids.insert(m.key.clone(), id).is_some() {
             return Err(format!("The hand-off file uses the key {} twice.", m.key));
+        }
+    }
+    // A statistic that a new project doesn't start with gets its column when a row uses it.
+    for (id, _) in p.more_statistics() {
+        if h.rows.iter().any(|r| r.contains_key(id)) {
+            p.add_statistic(id)?;
+            if ids.insert(id.into(), id.into()).is_some() {
+                return Err(format!("The hand-off file uses the key {id} twice."));
+            }
         }
     }
     p.rows.clear();
@@ -82,7 +91,9 @@ mod tests {
     fn the_documented_example_opens() {
         let (p, from) = from_bytes(include_bytes!("../../../docs/examples/handoff.pmetax")).unwrap();
         assert_eq!(from, "PrismStatistics");
-        assert_eq!(p.rows.len(), 3);
+        assert_eq!(p.rows.len(), 4);
+        // The last study reports t, which gets a column of its own.
+        assert_eq!(p.rows[3].cells["t"], "3.1");
         assert_eq!(p.rows[0].cells["r"], "0.42");
         assert_eq!(p.rows[1].cells["mod1"], "Survey");
         assert!(!p.rows[2].cells.contains_key("mod1"));

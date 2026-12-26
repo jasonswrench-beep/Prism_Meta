@@ -1,7 +1,7 @@
 // The one door between the interface and the engine: invoke('call') inside the Tauri window, or a POST to
 // `prism-meta-dev` in a browser. A failure always throws an Error whose message can be shown as it is.
 
-export type Measure = 'correlation' | 'mean_difference' | 'two_by_two' | 'computed';
+export type Measure = 'correlation' | 'mean_difference' | 'two_by_two' | 'proportion' | 'mean' | 'computed';
 export type Kind = 'text' | 'number';
 
 export interface Column {
@@ -20,6 +20,9 @@ export interface ProjectState {
   project: { title: string; measure: Measure; columns: Column[]; rows: Row[] };
   /** Cells that should hold a number and don't. */
   problems: { row: number; col: string }[];
+  /** Statistics a column can still be added for, and the scales the studies can be combined on (the usual one first). */
+  more_statistics: { id: string; name: string }[];
+  scales: { id: string; name: string }[];
   file: string | null;
   dirty: boolean;
   can_undo: boolean;

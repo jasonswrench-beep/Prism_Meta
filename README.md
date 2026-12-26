@@ -5,8 +5,8 @@
 A desktop program for meta-analysis. It will combine effect sizes from many studies into a summary estimate, explain the
 differences between studies, and draw forest and funnel plots. Part of the PrismOpenResearch suite.
 
-> **Status: early build.** You can start, save and reopen projects and fill in the study table. There are no calculations
-> yet.
+> **Status: early build.** You can start, save and reopen projects and fill in the study table. The
+> calculations are built and [checked against R's metafor](docs/validation.md), but have no screen yet.
 
 ## Build and run
 
@@ -30,12 +30,12 @@ Test with `cargo test` and `npm --prefix app/ui run typecheck`.
 
 | Path | Contents |
 |---|---|
-| `crates/meta-engine` | Projects, files and, from the next step, the calculations |
-| `crates/meta-api` | The commands the interface can call: open, save, edit, undo, recover |
+| `crates/meta-engine` | Projects, files and the calculations |
+| `crates/meta-api` | The commands the interface can call: open, save, edit, undo, recover, analyze, convert |
 | `crates/meta-cli` | `prism-meta-dev`, the browser test server |
 | `app/src-tauri` | The desktop window and the Windows installer's settings |
 | `app/ui` | The interface, in React and TypeScript |
-| `docs` | [Technical choices](docs/technical-choices.md) and [file formats](docs/file-formats.md) |
+| `docs` | [Technical choices](docs/technical-choices.md), [file formats](docs/file-formats.md) and [validation](docs/validation.md) |
 
 ## License
 

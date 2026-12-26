@@ -314,7 +314,7 @@ export function App() {
             </button>
           }
         >
-          <p>Version {__APP_VERSION__}, an early build without calculations. Part of the PrismOpenResearch suite.</p>
+          <p>Version {__APP_VERSION__}, an early build. The calculations have no screen yet. Part of the PrismOpenResearch suite.</p>
           <p className="muted">Apache License 2.0.</p>
         </Modal>
       )}

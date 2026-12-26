@@ -4,6 +4,9 @@
 use std::fs::File;
 use std::path::{Path, PathBuf};
 
+use meta_engine::analysis::{analyze, label, Settings};
+use meta_engine::convert::{convert, Input};
+use meta_engine::effect::{effect, Missing, Scale};
 use meta_engine::project::{parse_number, Kind, Measure, Project};
 use meta_engine::{files, handoff, Result};
 use serde::de::DeserializeOwned;
@@ -105,6 +108,10 @@ impl Session {
         struct Col {
             col: String,
         }
+        #[derive(Deserialize)]
+        struct On {
+            scale: Scale,
+        }
         match cmd {
             "state" => {}
             "new_project" => {
@@ -160,6 +167,13 @@ impl Session {
                 let c: Col = args(a)?;
                 self.change(|p| p.delete_moderator(&c.col))?;
             }
+            "add_statistic" => {
+                let c: Col = args(a)?;
+                self.change(|p| p.add_statistic(&c.col))?;
+            }
+            "effects" => return effects(self.project()?, args::<On>(a)?.scale),
+            "analyze" => return Ok(json!(analyze(self.project()?, &args::<Settings>(a)?)?)),
+            "convert" => return Ok(json!(convert(&args::<Input>(a)?)?)),
             "undo" => {
                 if let (Some(before), Some(now)) = (self.undo.pop(), self.project.as_mut()) {
                     self.redo.push(std::mem::replace(now, before));
@@ -191,6 +205,10 @@ impl Session {
         Ok(self.state())
     }
 
+    fn project(&self) -> Result<&Project> {
+        self.project.as_ref().ok_or("Open or start a project first.".into())
+    }
+
     fn dirty(&self) -> bool {
         self.project.is_some() && self.project != self.saved
     }
@@ -211,6 +229,8 @@ impl Session {
         json!({
             "project": p,
             "problems": problems,
+            "more_statistics": p.more_statistics().iter().map(|(id, name)| json!({ "id": id, "name": name })).collect::<Vec<_>>(),
+            "scales": Scale::of(p.measure).iter().map(|s| json!({ "id": s, "name": s.name() })).collect::<Vec<_>>(),
             "file": self.path.as_ref().and_then(|f| f.file_name()).map(|n| n.to_string_lossy()),
             "dirty": self.dirty(),
             "can_undo": !self.undo.is_empty(),
@@ -308,6 +328,19 @@ impl Session {
     }
 }
 
+/// Every row's effect size on a scale, or why it has none. Rows with nothing entered are left out.
+fn effects(p: &Project, scale: Scale) -> Result<Value> {
+    if !Scale::of(p.measure).contains(&scale) {
+        return Err(format!("{} can't be worked out from the statistics in this project.", scale.name()));
+    }
+    let row = |r: &meta_engine::project::Row| match effect(r, p.measure, scale) {
+        Ok(e) => Some(json!({ "row": r.id, "label": label(p, r.id), "effect": e })),
+        Err(Missing::Empty) => None,
+        Err(Missing::Problem(why)) => Some(json!({ "row": r.id, "label": label(p, r.id), "why": why })),
+    };
+    Ok(p.rows.iter().filter_map(row).collect())
+}
+
 /// Pastes a block copied from a spreadsheet (tabs between cells, a line for each row), adding rows as needed.
 fn paste(p: &mut Project, row: u64, col: &str, text: &str) -> Result<()> {
     let r0 = p.rows.iter().position(|r| r.id == row).ok_or("That row is no longer in the table.")?;
@@ -373,6 +406,22 @@ mod tests {
         assert_eq!(st["project"]["rows"][10]["cells"], json!({ "r": ".3", "n": "60" }));
         assert!(s.handle("paste", json!({ "row": 1, "col": "notes", "text": "a\tb" })).is_err());
         assert_eq!(s.handle("state", Value::Null).unwrap(), st);
+    }
+
+    #[test]
+    fn effect_sizes_and_the_analysis_come_from_the_table() {
+        let mut s = started(None);
+        assert!(s.handle("analyze", json!({ "scale": "fisher_z" })).unwrap_err().contains("at least 2"));
+        let st = s.handle("add_statistic", json!({ "col": "t" })).unwrap();
+        assert!(!st["more_statistics"].to_string().contains("\"t\""));
+        s.handle("paste", json!({ "row": 1, "col": "r", "text": ".2\t50\n.4\t80\n\t60\t2.5\n.3" })).unwrap();
+        let e = s.handle("effects", json!({ "scale": "fisher_z" })).unwrap();
+        assert_eq!(e[2]["effect"]["from"], "t and N");
+        assert_eq!(e[3], json!({ "row": 4, "label": "Row 4", "why": "Still needs N." }));
+        let a = s.handle("analyze", json!({ "scale": "fisher_z" })).unwrap();
+        assert_eq!((a["settings"]["method"].clone(), a["studies"].as_array().unwrap().len(), a["skipped"].as_array().unwrap().len()), (json!("reml"), 3, 1));
+        assert!(s.handle("effects", json!({ "scale": "hedges_g" })).is_err());
+        assert_eq!(s.handle("convert", json!({ "from": "d", "value": 0.0 })).unwrap()[0]["value"], 0.0);
     }
 
     #[test]

@@ -1635,6 +1635,7 @@ dependencies = [
 name = "meta-engine"
 version = "0.1.0"
 dependencies = [
+ "prismqda-stats",
  "serde",
  "serde_json",
 ]
@@ -2162,6 +2163,15 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
+]
+
+[[package]]
+name = "prismqda-stats"
+version = "1.1.0"
+source = "git+https://github.com/jasonswrench-beep/openstage-core?tag=prismqda-stats-v1.1.0#4ac9709d9e15a7a40a4229c21fa4eead52c603e6"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

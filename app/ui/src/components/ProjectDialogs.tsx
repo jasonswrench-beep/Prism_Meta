@@ -6,6 +6,8 @@ export const MEASURES: { id: Measure; name: string; needs: string }[] = [
   { id: 'correlation', name: 'Correlations', needs: 'r and the sample size' },
   { id: 'mean_difference', name: 'Mean differences', needs: 'Means, standard deviations and sizes for two groups' },
   { id: 'two_by_two', name: 'Odds ratios, risk ratios and risk differences', needs: 'Events and totals for two groups' },
+  { id: 'proportion', name: 'Proportions', needs: 'Events and the total for one group' },
+  { id: 'mean', name: 'Means', needs: 'The mean, standard deviation and size of one group' },
   { id: 'computed', name: 'Effect sizes already worked out', needs: 'Each effect size and its standard error' },
 ];
 
