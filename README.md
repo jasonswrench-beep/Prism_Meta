@@ -55,3 +55,4 @@ Mac app. [Making the installers](docs/releasing.md) covers both, and releases.
 ## License
 
 Apache License 2.0. The Inter font in `app/ui/src/assets/fonts` has its own license, the SIL Open Font License.
+[THIRD-PARTY.md](THIRD-PARTY.md) lists the components others wrote and their licenses.

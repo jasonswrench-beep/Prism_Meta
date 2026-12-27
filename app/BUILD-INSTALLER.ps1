@@ -8,8 +8,8 @@
 # must be tagged v<version>, so a release tag always names the source its installer came from. This script never commits,
 # tags or publishes anything.
 #
-# Needs Rust, Node.js, git and, on the first run, a network connection: npm packages, Rust crates and Tauri's installer
-# tools (NSIS) are downloaded once. -Sign also needs Python. As in the sibling Prism apps, the build runs on CPUs 16 to 31,
+# Needs Rust, Node.js, Python, git and, on the first run, a network connection: npm packages, Rust crates and Tauri's
+# installer tools (NSIS) are downloaded once. As in the sibling Prism apps, the build runs on CPUs 16 to 31,
 # the efficiency cores, because the performance cores of the author's computer are unstable under long builds.
 #
 # The result is in app\src-tauri\target\release\bundle\nsis: Prism Meta_<version>_x64-setup.exe, a .sha256.txt, and a
@@ -58,10 +58,11 @@ if ($v -ne $version) { throw "app\ui\package.json says version $v, but tauri.con
 $remap = @("--remap-path-prefix=$env:USERPROFILE=/user", "--remap-path-prefix=$root=/prismmeta")
 $env:CARGO_ENCODED_RUSTFLAGS = (@($env:CARGO_ENCODED_RUSTFLAGS) + $remap | Where-Object { $_ }) -join [string][char]31
 
+$python = (Get-Command python -ErrorAction SilentlyContinue).Source
+if (-not $python) { throw 'python was not found; the license check needs it' }
+
 $config = @()
 if ($Sign) {
-    $python = (Get-Command python -ErrorAction SilentlyContinue).Source
-    if (-not $python) { throw 'python was not found; signing needs it' }
     $tools = $env:OPENSTAGE_SIGN_TOOLS
     if (-not $tools -or -not (Test-Path (Join-Path $tools 'sign_windows.py'))) { throw 'OPENSTAGE_SIGN_TOOLS must name the folder that holds the suite''s sign_windows.py and check_signatures.py' }
     if (-not $env:OPENSTAGE_SIGN_PUBLISHER) { throw 'OPENSTAGE_SIGN_PUBLISHER is not set: it names the signer the build must see on every file' }
@@ -78,6 +79,10 @@ if ($Sign) {
 Set-Location (Join-Path $app 'ui')
 npm ci --no-audit --no-fund
 if ($LASTEXITCODE) { throw 'the interface''s packages could not be installed' }
+
+Set-Location $root
+& $python 'tools\third_party.py' --check
+if ($LASTEXITCODE) { throw 'the license list needs a look (see above)' }
 
 # An installer left from an earlier build must not be taken for this one.
 $setup = Join-Path $app "src-tauri\target\release\bundle\nsis\Prism Meta_${version}_x64-setup.exe"

@@ -29,6 +29,7 @@ suite's other apps: `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID
 1. Run `cargo test`, `npm --prefix app/ui run typecheck`, and the comparison with metafor in [validation](validation.md).
 2. Put the version in `Cargo.toml`, `app/src-tauri/Cargo.toml`, `app/src-tauri/tauri.conf.json` and `app/ui/package.json`,
    and in both `Cargo.lock` files and `app/ui/package-lock.json`. Bring `CHANGELOG.md` up to date.
+   Run `python tools/third_party.py` when a component changed: it lists what ships with its license, and both builds check it.
 3. Commit everything. With the owner's word, tag that commit: `git tag -a v<version> -m "Prism Meta <version>"`.
 4. The owner makes the signed installer from the tag, with the suite's release file for Prism Meta. That file is kept with
    the suite's other release files, outside this repository. It runs `app\BUILD-INSTALLER.ps1 -Sign` in a clean checkout of

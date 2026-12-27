@@ -36,6 +36,8 @@ on:
       - "crates/**"
       - "Cargo.toml"
       - "Cargo.lock"
+      - "tools/**"
+      - "THIRD-PARTY*"
       - ".cargo/**"
       - ".github/workflows/mac.yml"
   pull_request:
@@ -117,6 +119,7 @@ jobs:
       - name: Libraries, and the tests
         run: |
           npm --prefix app/ui ci --no-audit --no-fund
+          python3 tools/third_party.py --check
           cargo test --workspace --locked
 
       # The signing identity ("Developer ID Application: Name (TEAMID)") and the team ID are read from the certificate, which is
@@ -201,7 +204,9 @@ jobs:
           is CFBundleExecutable prism-meta
           is LSMinimumSystemVersion 13.0
           is CFBundleDocumentTypes:0:CFBundleTypeExtensions:0 pmeta
-          test -s "$APP/Contents/Resources/LICENSE.txt" || { echo "::error::The license is not inside the app."; exit 1; }
+          for f in LICENSE.txt THIRD-PARTY.md THIRD-PARTY-LICENSES.txt Inter-OFL.txt; do
+            test -s "$APP/Contents/Resources/$f" || { echo "::error::$f is not inside the app."; exit 1; }
+          done
           [ "$(lipo -archs "$APP/Contents/MacOS/prism-meta")" = arm64 ] || { echo "::error::The program is not for Apple silicon alone."; exit 1; }
 
       # Opens the app with a file, as a double-click in Finder does. The picture of the window is kept for a person to look at.

@@ -379,7 +379,10 @@ export function App() {
           }
         >
           <p>Version {__APP_VERSION__}, an early build. Part of the PrismOpenResearch suite.</p>
-          <p className="muted">Apache License 2.0.</p>
+          <p className="muted">
+            Apache License 2.0. It includes open-source parts by others, listed with their licenses in THIRD-PARTY.md, which is
+            installed with the program.
+          </p>
         </Modal>
       )}
       {recovery !== null && (
