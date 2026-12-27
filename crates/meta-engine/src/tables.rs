@@ -8,6 +8,7 @@ use crate::effect::Scale;
 use crate::model::Method;
 use crate::moderators::Group;
 use crate::plots::{heterogeneity_text, test_text};
+use crate::project::parse_number;
 use crate::robust::{Bias, Tested, Without};
 use crate::text::{num, p_cell, p_words, short};
 use crate::Result;
@@ -412,11 +413,21 @@ pub fn settings_line(a: &Analysis) -> String {
     )
 }
 
+/// A cell as a spreadsheet can safely open it. One that starts like a formula and isn't a number, such as a study name in a
+/// file from someone else, gets an apostrophe in front, so that it stays text.
+fn as_text(cell: &str) -> String {
+    if cell.starts_with(['=', '+', '-', '@', '\t', '\r']) && parse_number(cell).is_none() {
+        format!("'{cell}")
+    } else {
+        cell.to_string()
+    }
+}
+
 fn write_csv(rows: Vec<Vec<String>>) -> Result<Vec<u8>> {
     // The mark at the start tells Excel the file is UTF-8.
     let mut w = csv::WriterBuilder::new().flexible(true).from_writer("\u{FEFF}".as_bytes().to_vec());
     for r in rows {
-        w.write_record(&r).map_err(|e| e.to_string())?;
+        w.write_record(r.iter().map(|c| as_text(c))).map_err(|e| e.to_string())?;
     }
     w.into_inner().map_err(|e| e.to_string())
 }
@@ -478,5 +489,24 @@ mod tests {
         let s = String::from_utf8(csv(&summary(&a)).unwrap()).unwrap();
         assert!(s.contains("Q(2),") && !s.contains('*'), "{s}");
         assert!(String::from_utf8(effects_csv(&a).unwrap()).unwrap().contains(&a.studies[0].effect.v.to_string()));
+    }
+
+    #[test]
+    fn names_that_look_like_formulas_stay_text_in_csv_files() {
+        for (cell, written) in [("=1+1", "'=1+1"), ("+A1", "'+A1"), ("-A1", "'-A1"), ("@SUM(A1)", "'@SUM(A1)"), ("\t=1", "'\t=1"), ("-0.3", "-0.3"), ("-1e-7", "-1e-7"), ("−.18", "−.18"), ("A=B", "A=B"), ("", "")] {
+            assert_eq!(as_text(cell), written);
+        }
+        let mut p = Project::new("T", Measure::Correlation);
+        for (row, study, r) in [(1, "=HYPERLINK(\"http://a.example\",\"A\")", "-.3"), (2, "B", "-.1")] {
+            for (c, t) in [("study", study), ("outcome", "@x"), ("r", r), ("n", "50")] {
+                p.set_cell(row, c, t).unwrap();
+            }
+        }
+        let a = analyze(&p, &Settings::new(Scale::FisherZ)).unwrap();
+        for file in [csv(&studies(&a)).unwrap(), effects_csv(&a).unwrap()] {
+            let t = String::from_utf8(file).unwrap();
+            assert!(t.contains("\"'=HYPERLINK(") && !t.contains("\"=") && t.contains(",'@x,"), "{t}");
+        }
+        assert!(String::from_utf8(effects_csv(&a).unwrap()).unwrap().contains(&format!(",{},", a.studies[0].effect.y)));
     }
 }
