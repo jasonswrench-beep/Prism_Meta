@@ -5,7 +5,7 @@
 A desktop program for meta-analysis. It combines effect sizes from many studies into a summary estimate and draws
 forest and funnel plots. Part of the PrismOpenResearch suite.
 
-> **Status: early build, not yet released.** The results are [checked against R's metafor](docs/validation.md).
+> **Status: the first version, 0.1.0.** The results are [checked against R's metafor](docs/validation.md).
 
 What it does now:
 
@@ -55,3 +55,4 @@ Mac app. [Making the installers](docs/releasing.md) covers both, and releases.
 ## License
 
 Apache License 2.0. The Inter font in `app/ui/src/assets/fonts` has its own license, the SIL Open Font License.
+[THIRD-PARTY.md](THIRD-PARTY.md) lists the components others wrote and their licenses.
