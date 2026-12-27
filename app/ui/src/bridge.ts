@@ -158,6 +158,21 @@ export async function openedWith(): Promise<string | null> {
   return invoke<string | null>('opened_with');
 }
 
+/** Runs `tell` when a file is double-clicked while the app is running, which only a Mac does. `openedWith` has the file. */
+export async function onFileAsked(tell: () => void): Promise<() => void> {
+  if (!inTauri) return () => {};
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen('file-asked', tell);
+}
+
+/** Whether this is a Mac, where shortcuts use the Command key. */
+export const isMac = /Mac/.test(navigator.userAgent);
+
+/** A shortcut as this computer writes it: Ctrl+Shift+S, or ⇧⌘S on a Mac. */
+export function shortcut(key: string, shift = false): string {
+  return isMac ? `${shift ? '⇧' : ''}⌘${key}` : `Ctrl+${shift ? 'Shift+' : ''}${key}`;
+}
+
 export interface FileType {
   name: string;
   extensions: string[];

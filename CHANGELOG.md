@@ -10,3 +10,4 @@ The first version. Not released yet.
 - Subgroups, meta-regression, tests and adjustments for publication bias, and influential studies.
 - Forest, funnel and bubble plots as PNG, PDF or SVG, tables in APA style, and a report as a Word document.
 - A calculator that converts among effect sizes.
+- For Windows, and for Macs with Apple silicon and macOS 13 or later.

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import banner from './assets/prism-meta-banner.webp';
 import logo from './assets/PrismMeta.svg';
-import { askPath, call, onCloseRequest, openedWith, type ProjectState } from './bridge';
+import { askPath, call, isMac, onCloseRequest, onFileAsked, openedWith, shortcut, type ProjectState } from './bridge';
 import { Analyses } from './components/Analyses';
 import { ConvertDialog } from './components/ConvertDialog';
 import { Icon, type IconName } from './components/Icon';
@@ -150,6 +150,17 @@ export function App() {
     })().catch((e: Error) => setError(e.message));
   }, [open, refreshRecent]);
 
+  // A file double-clicked while the app is running. If recovered work is being offered, the file waits for that answer.
+  useEffect(() => {
+    const stop = onFileAsked(async () => {
+      const file = await openedWith();
+      if (!file) return;
+      if (recovery !== null) startFile.current = file;
+      else await open(file);
+    });
+    return () => void stop.then((f) => f());
+  }, [open, recovery]);
+
   useEffect(() => {
     const stop = onCloseRequest(async () => (await okToLeave()) && run('close'));
     return () => void stop.then((f) => f());
@@ -183,11 +194,11 @@ export function App() {
     {
       label: 'File',
       items: [
-        { label: 'New project…', shortcut: 'Ctrl+N', onSelect: startNew },
-        { label: 'Open project…', shortcut: 'Ctrl+O', onSelect: () => open() },
+        { label: 'New project…', shortcut: shortcut('N'), onSelect: startNew },
+        { label: 'Open project…', shortcut: shortcut('O'), onSelect: () => open() },
         '-',
-        { label: 'Save', shortcut: 'Ctrl+S', onSelect: need(() => save()) },
-        { label: 'Save as…', shortcut: 'Ctrl+Shift+S', onSelect: need(() => save(true)) },
+        { label: 'Save', shortcut: shortcut('S'), onSelect: need(() => save()) },
+        { label: 'Save as…', shortcut: shortcut('S', true), onSelect: need(() => save(true)) },
         '-',
         {
           label: 'Close project',
@@ -202,8 +213,8 @@ export function App() {
     {
       label: 'Edit',
       items: [
-        { label: 'Undo', shortcut: 'Ctrl+Z', onSelect: state?.can_undo ? () => undo('undo') : undefined },
-        { label: 'Redo', shortcut: 'Ctrl+Y', onSelect: state?.can_redo ? () => undo('redo') : undefined },
+        { label: 'Undo', shortcut: shortcut('Z'), onSelect: state?.can_undo ? () => undo('undo') : undefined },
+        { label: 'Redo', shortcut: isMac ? shortcut('Z', true) : shortcut('Y'), onSelect: state?.can_redo ? () => undo('redo') : undefined },
       ],
     },
     {
