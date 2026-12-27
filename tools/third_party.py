@@ -5,8 +5,9 @@ ISC, Zlib and the like).
     python tools/third_party.py            write both files
     python tools/third_party.py --check    only check the licenses, and that both files are up to date
 
-Rust crates come from `cargo tree` for Windows and for Apple silicon Macs, without test-only crates and build tools, for the
-main workspace and the desktop app's workspace. npm packages come from `npm ls --omit=dev` in app/ui, so run `npm ci` there
+Rust crates come from `cargo tree` for Windows and for Apple silicon Macs, for the main workspace and the desktop app's
+workspace. Test-only crates, build tools and macros run only while building, so they are left out; what macros need also
+depends on the computer doing the build, and the list must not. npm packages come from `npm ls --omit=dev` in app/ui, so run `npm ci` there
 first. Adapted from the script in the sibling Prism apps.
 """
 
@@ -27,8 +28,8 @@ PERMISSIVE = {
     "Zlib", "Unlicense", "BSL-1.0", "CC0-1.0", "Unicode-3.0", "Unicode-DFS-2016", "BlueOak-1.0.0",
 }
 OWN = re.compile(r"^(prism-meta|meta-(engine|api|cli))$")
-# Accepted by name, as in the other Prism apps: MPL-2.0 crates Tauri needs for the window, used unchanged.
-EXCEPTIONS = {(n, "MPL-2.0") for n in ("cssparser", "cssparser-macros", "dtoa-short", "selectors", "option-ext")}
+# Accepted by name, as in the other Prism apps: an MPL-2.0 crate Tauri needs for the window, used unchanged.
+EXCEPTIONS = {("option-ext", "MPL-2.0")}
 LICENSE_FILE = re.compile(r"^(licen[cs]e|copying|copyright|notice|unlicense)", re.I)
 
 
@@ -49,7 +50,7 @@ def crates(manifest):
     # The main workspace is listed by the command layer, so the test server's own crates stay out.
     what = ["-p", "meta-api"] if manifest == MANIFESTS[0] else []
     for target in TARGETS:
-        out = cargo("tree", "--locked", "--color", "never", "--manifest-path", manifest, "--target", target, "-e", "normal",
+        out = cargo("tree", "--locked", "--color", "never", "--manifest-path", manifest, "--target", target, "-e", "normal,no-proc-macro",
                     "--prefix", "none", "--format", "{p}\t{l}", *what)
         for line in out.splitlines():
             if "\t" not in line:
@@ -134,7 +135,6 @@ def main():
     for (n, v), lic in sorted(bad):
         print(f"not permissive or not stated: {n} {v}: {lic or '(none)'}")
     print(f"{len(engine)} engine crates, {len(window)} more for the window, {len(npm)} npm packages; {len(bad)} to look at")
-    exceptions = sorted({n for (n, _), lic in shipped.items() if (n, lic) in EXCEPTIONS})
 
     listing = "\n".join([
         "# Third-party components",
@@ -143,9 +143,8 @@ def main():
         "offers a choice, Prism Meta uses it under the MIT or Apache 2.0 terms where it can. The texts are in",
         "THIRD-PARTY-LICENSES.txt. `python tools/third_party.py` writes both files and checks that every license is permissive.",
         "",
-        f"One exception to that rule, by name: {', '.join(exceptions)}.",
-        "The window needs them, and they are under MPL-2.0, which asks only that changes to those files be shared. Prism Meta",
-        "uses them unchanged. Their source is at crates.io.",
+        "The one exception to that rule is option-ext, which the window needs. It is under MPL-2.0, which asks only that changes",
+        "to its files be shared. Prism Meta uses it unchanged, and its source is at https://crates.io/crates/option-ext.",
         "",
         "The lists cover Windows and Apple silicon Macs. A few crates are used on only one of them. The window is drawn by the",
         "system's own web view. The interface uses the Inter typeface, whose license is in Inter-OFL.txt.",
