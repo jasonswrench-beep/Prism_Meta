@@ -38,8 +38,8 @@ cargo run -p meta-cli                         # then open http://127.0.0.1:4327
 
 Test with `cargo test` and `npm --prefix app/ui run typecheck`.
 
-On Windows, `app\BUILD-INSTALLER.ps1 -Test` makes an installer to try out. [Making a Windows
-installer](docs/releasing.md) covers releases.
+On Windows, `app\BUILD-INSTALLER.ps1 -Test` makes an installer to try out. GitHub builds the
+Mac app. [Making the installers](docs/releasing.md) covers both, and releases.
 
 ## What is where
 
@@ -48,7 +48,7 @@ installer](docs/releasing.md) covers releases.
 | `crates/meta-engine` | Projects, files, calculations, plots and reports |
 | `crates/meta-api` | The commands the interface can call: open, save, edit, import, analyze, export |
 | `crates/meta-cli` | `prism-meta-dev`, the browser test server |
-| `app/src-tauri` | The desktop window and the Windows installer's settings |
+| `app/src-tauri` | The desktop window and the installers' settings |
 | `app/ui` | The interface, in React and TypeScript |
 | `docs` | [Technical choices](docs/technical-choices.md), [file formats](docs/file-formats.md), [validation](docs/validation.md) and [releasing](docs/releasing.md) |
 

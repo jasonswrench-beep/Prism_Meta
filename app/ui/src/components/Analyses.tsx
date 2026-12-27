@@ -2,7 +2,7 @@
 // saved in the project at once and the results follow, so what is shown always fits the settings.
 
 import { useEffect, useState, type ReactNode } from 'react';
-import { askPath, call, type AnalysisPart, type BubbleLook, type Checks, type FileType, type ForestLook, type FunnelLook, type Method, type ProjectState, type Results, type SavedAnalysis, type Settings } from '../bridge';
+import { askPath, call, shortcut, type AnalysisPart, type BubbleLook, type Checks, type FileType, type ForestLook, type FunnelLook, type Method, type ProjectState, type Results, type SavedAnalysis, type Settings } from '../bridge';
 import { Icon } from './Icon';
 import { ApaTable, Marked } from './Marked';
 
@@ -170,7 +170,7 @@ export function Analyses({ state, run, chosen, onChoose, onAdd, say, onError }: 
       await navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([plain], { type: 'text/plain' }), 'text/html': new Blob([html], { type: 'text/html' }) })]);
       say('Paragraph copied.');
     } catch {
-      onError("The paragraph couldn't be copied. Select its text and press Ctrl+C.");
+      onError(`The paragraph couldn't be copied. Select its text and press ${shortcut('C')}.`);
     }
   };
 
