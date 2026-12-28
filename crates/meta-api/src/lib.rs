@@ -312,9 +312,12 @@ impl Session {
                     .map(|c| json!({ "row": r.id, "col": c.id }))
             })
             .collect();
+        // Rows with an effect size on any of the project's scales.
+        let usable = p.rows.iter().filter(|r| Scale::of(p.measure).iter().any(|s| effect(r, p.measure, *s).is_ok())).count();
         json!({
             "project": p,
             "problems": problems,
+            "usable": usable,
             "citations": p.citations.iter().map(|c| json!({ "study": c.study, "about": c.about() })).collect::<Vec<_>>(),
             "more_statistics": p.more_statistics().iter().map(|(id, name)| json!({ "id": id, "name": name })).collect::<Vec<_>>(),
             "scales": Scale::of(p.measure).iter().map(|s| json!({ "id": s, "name": s.name() })).collect::<Vec<_>>(),
@@ -523,6 +526,7 @@ mod tests {
         s.handle("paste", json!({ "row": 1, "col": "r", "text": ".2\t50\n.4\t80\n\t60\t2.5\n.3" })).unwrap();
         let e = s.handle("effects", json!({ "scale": "fisher_z" })).unwrap();
         assert_eq!(e[2]["effect"]["from"], "t and N");
+        assert_eq!(s.handle("state", Value::Null).unwrap()["usable"], 3);
         assert_eq!(e[3], json!({ "row": 4, "label": "Row 4", "why": "Still needs N." }));
         let r = s.handle("results", json!({ "id": 1 })).unwrap();
         let a = &r["analysis"];

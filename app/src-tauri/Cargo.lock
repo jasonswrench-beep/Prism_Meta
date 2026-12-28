@@ -1951,7 +1951,7 @@ dependencies = [
 
 [[package]]
 name = "meta-api"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "meta-engine",
  "serde",
@@ -1960,7 +1960,7 @@ dependencies = [
 
 [[package]]
 name = "meta-engine"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "calamine",
  "csv",
@@ -2566,7 +2566,7 @@ checksum = "925383efa346730478fb4838dbe9137d2a47675ad789c546d150a6e1dd4ab31c"
 
 [[package]]
 name = "prism-meta"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "meta-api",
  "serde_json",

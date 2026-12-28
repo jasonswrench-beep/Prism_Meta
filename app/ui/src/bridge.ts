@@ -118,6 +118,8 @@ export interface ProjectState {
   project: { title: string; measure: Measure; columns: Column[]; rows: Row[]; analyses: SavedAnalysis[]; report: Piece[] };
   /** Cells that should hold a number and don't. */
   problems: { row: number; col: string }[];
+  /** How many rows have an effect size. */
+  usable: number;
   /** What studies from Prism Reference Manager cite, by the study's name in the table. */
   citations: { study: string; about: string }[];
   /** Statistics a column can still be added for, and the scales the studies can be combined on (the usual one first). */
@@ -178,6 +180,8 @@ export interface FileType {
   extensions: string[];
 }
 const PROJECT: FileType[] = [{ name: 'Prism Meta project', extensions: ['pmeta'] }];
+/** What can be opened as a project: one of our own, or data handed over by another Prism program. */
+export const TO_OPEN: FileType[] = [{ name: 'Prism Meta projects and hand-off files', extensions: ['pmeta', 'pmetax'] }];
 
 /** Asks for a file with the system's own dialog. A browser has none, so there the path is typed. */
 export async function askPath(mode: 'open' | 'save', suggested: string, filters = PROJECT): Promise<string | null> {

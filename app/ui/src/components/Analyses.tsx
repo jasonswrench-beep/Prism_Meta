@@ -72,7 +72,7 @@ function Pick<T extends string>({ label, value, options, onSet }: { label: strin
 }
 
 const STYLES: ['grey' | 'color', string][] = [
-  ['grey', 'Grey, for print'],
+  ['grey', 'Gray, for print'],
   ['color', 'Color'],
 ];
 
