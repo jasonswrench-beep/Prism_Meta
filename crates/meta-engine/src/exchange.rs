@@ -144,7 +144,15 @@ impl Citation {
         let c = &self.csl;
         let year = year(c).unwrap_or_default();
         let parts = [authors(c).join(", "), year, text(c, "title").into(), text(c, "container-title").into(), text(c, "DOI").into()];
-        parts.into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(". ")
+        let mut line = String::new();
+        for part in parts.iter().filter(|p| !p.is_empty()) {
+            if !line.is_empty() {
+                // A title that ends a sentence itself ("at work?") gets no full stop after it.
+                line.push_str(if line.trim_end_matches(['"', '”', '\'', '’']).ends_with(['.', '?', '!', '…']) { " " } else { ". " });
+            }
+            line.push_str(part);
+        }
+        line
     }
 
     /// Whether a new name for a study still names this work, so that a corrected spelling keeps the link and another
@@ -281,6 +289,18 @@ mod tests {
         assert_eq!(names, ["Okafor (2019)", "Hernandez & Li (2021)", "A et al. (1999)", "What the riders of late… (n.d.)", "Transit Authority (2022)", "van den Berg (2001)"]);
         assert_eq!((x.title.as_str(), x.sources[0].about.as_str()), ("Buses", "Okafor. 2019. Waiting"));
         assert!(!x.sources[0].citation.csl.contains_key("abstract"));
+    }
+
+    #[test]
+    fn a_title_that_ends_a_sentence_gets_no_second_full_stop() {
+        let about = |title: &str| {
+            let mut s = source("1", title, &["Okafor"], json!(2019));
+            s["csl"]["container-title"] = json!("Journal");
+            from_bytes(&Project::new("T", Measure::Correlation), &file(vec![s])).unwrap().sources[0].about.clone()
+        };
+        assert_eq!(about("Who waits at work?"), "Okafor. 2019. Who waits at work? Journal");
+        assert_eq!(about("“Who waits?”"), "Okafor. 2019. “Who waits?” Journal");
+        assert_eq!(about("Waiting"), "Okafor. 2019. Waiting. Journal");
     }
 
     #[test]

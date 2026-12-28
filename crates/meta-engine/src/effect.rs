@@ -376,17 +376,17 @@ pub fn effect(row: &Row, measure: Measure, scale: Scale) -> Result<Effect, Missi
     }
     let problem = |s: String| Err(Missing::Problem(s));
     let absent = |r: &Route| -> Vec<&str> { r.needs.iter().filter(|id| !row.cells.contains_key(**id)).map(|id| name_of(measure, id)).collect() };
+    let wrong = |r: &Route| r.needs.iter().filter(|id| row.cells.contains_key(**id)).find_map(|id| check(id, row).map(|why| format!("{} {why}.", name_of(measure, id))));
     let Some(route) = routes(scale).iter().find(|r| absent(r).is_empty()) else {
         // Name what the nearest route still needs: the one with most of its own statistics (sizes are shared by several),
         // then the one with the fewest gaps.
         let begun = |r: &Route| r.needs.iter().filter(|id| !matches!(**id, "n" | "n1" | "n2") && row.cells.contains_key(**id)).count();
         let nearest = routes(scale).iter().min_by_key(|r| (std::cmp::Reverse(begun(r)), absent(r).len())).expect("every scale has a route");
-        return problem(format!("Still needs {}.", list(&absent(nearest))));
+        // What was entered for it comes first: a word where a number belongs is the thing to correct.
+        return problem(wrong(nearest).unwrap_or_else(|| format!("Still needs {}.", list(&absent(nearest)))));
     };
-    for id in route.needs {
-        if let Some(wrong) = check(id, row) {
-            return problem(format!("{} {wrong}.", name_of(measure, id)));
-        }
+    if let Some(why) = wrong(route) {
+        return problem(why);
     }
     let v = Values { row };
     for (e, n) in [("events1", "n1"), ("events2", "n2"), ("events", "n")] {
@@ -465,6 +465,9 @@ mod tests {
         assert_eq!(why(&[("f", "4"), ("n1", "20"), ("n2", "20")], MeanDifference, Scale::HedgesG), "Still needs Direction (+ or −).");
         assert_eq!(why(&[("r", "1.2"), ("n", "40")], Correlation, Scale::FisherZ), "r must be between −1 and 1.");
         assert_eq!(why(&[("r", "x"), ("n", "40")], Correlation, Scale::FisherZ), "r can't be read as a number.");
+        // A mistake in what is there is named before what is still missing.
+        assert_eq!(why(&[("r", "abc")], Correlation, Scale::FisherZ), "r can't be read as a number.");
+        assert_eq!(why(&[("mean1", "4"), ("sd1", "0")], MeanDifference, Scale::HedgesG), "SD 1 must be more than 0.");
         assert_eq!(why(&[("r", ".5"), ("n", "3")], Correlation, Scale::FisherZ), "N must be more than 3.");
         assert_eq!(why(&[("events1", "9"), ("n1", "8"), ("events2", "1"), ("n2", "8")], TwoByTwo, Scale::LogOddsRatio), "Events 1 is more than Total 1.");
     }

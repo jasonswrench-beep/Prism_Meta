@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import banner from './assets/prism-meta-banner.webp';
 import logo from './assets/PrismMeta.svg';
-import { askPath, call, isMac, onCloseRequest, onFileAsked, openedWith, shortcut, type ProjectState } from './bridge';
+import { askPath, call, isMac, onCloseRequest, onFileAsked, openedWith, shortcut, TO_OPEN, type ProjectState } from './bridge';
 import { Analyses } from './components/Analyses';
 import { ConvertDialog } from './components/ConvertDialog';
 import { Icon, type IconName } from './components/Icon';
@@ -96,7 +96,7 @@ export function App() {
   const open = useCallback(
     async (path?: string) => {
       if (!(await okToLeave())) return;
-      const chosen = path ?? (await askPath('open', ''));
+      const chosen = path ?? (await askPath('open', '', TO_OPEN));
       if (chosen && (await run('open', { path: chosen }))) {
         setScreen('studies');
         refreshRecent();
@@ -315,7 +315,8 @@ export function App() {
               Studies <b>{studies.size}</b>
             </span>
             <span>
-              Effect sizes <b>{filled.length}</b>
+              Effect sizes <b>{state.usable}</b>
+              {state.usable < filled.length && ` of ${filled.length} rows`}
             </span>
             <span>
               Measure <b>{MEASURES.find((m) => m.id === state.project.measure)?.name}</b>
@@ -349,10 +350,10 @@ export function App() {
           path={importing}
           onError={setError}
           onClose={() => setImporting(null)}
-          onImport={async (ids) => {
+          onImport={async (ids, done) => {
             if (!(await run('sources_add', { path: importing, ids }))) return;
             setImporting(null);
-            setToast(`${ids.length} ${ids.length === 1 ? 'study' : 'studies'} imported.`);
+            setToast(done);
           }}
         />
       )}
@@ -378,7 +379,7 @@ export function App() {
             </button>
           }
         >
-          <p>Version {__APP_VERSION__}, an early build. Part of the PrismOpenResearch suite.</p>
+          <p>Version {__APP_VERSION__}. Part of the PrismOpenResearch suite.</p>
           <p className="muted">
             Apache License 2.0. It includes open-source parts by others, listed with their licenses in THIRD-PARTY.md, which is
             installed with the program.

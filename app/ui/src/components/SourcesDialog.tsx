@@ -17,9 +17,18 @@ const STANDING: Record<Found['standing'], string> = {
   linked: 'Already linked. Its details will be updated.',
 };
 
+/** What an import did, in words: only a new study is imported, and the others were already in the table. */
+function outcome(chosen: Found[]): string {
+  const count = (standing: Found['standing']) => chosen.filter((s) => s.standing === standing).length;
+  const did = ([[count('new'), 'imported'], [count('same_name'), 'linked'], [count('linked'), 'updated']] as const).filter(([n]) => n > 0);
+  const words = did.map(([n, verb], i) => `${n} ${i > 0 ? '' : n === 1 ? 'study ' : 'studies '}${verb}`);
+  return `${words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words[0]}.`;
+}
+
 interface Props {
   path: string;
-  onImport: (ids: string[]) => void;
+  /** Gets the chosen sources' ids, and a sentence to show once they are in. */
+  onImport: (ids: string[], done: string) => void;
   onError: (message: string) => void;
   onClose: () => void;
 }
@@ -64,7 +73,7 @@ export function SourcesDialog({ path, onImport, onError, onClose }: Props) {
           <button type="button" className="btn" onClick={onClose}>
             Cancel
           </button>
-          <button type="button" className="btn primary" data-autofocus disabled={!picked.size} onClick={() => onImport(ids.filter((i) => picked.has(i)))}>
+          <button type="button" className="btn primary" data-autofocus disabled={!picked.size} onClick={() => onImport(ids.filter((i) => picked.has(i)), outcome(look.sources.filter((s) => picked.has(s.citation.id))))}>
             Import {picked.size} {picked.size === 1 ? 'study' : 'studies'}
           </button>
         </>

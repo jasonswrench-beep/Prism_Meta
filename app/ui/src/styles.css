@@ -150,8 +150,11 @@ table.studies{border-collapse:separate;border-spacing:0;font-size:13px;width:100
 .studies thead th.statistic{text-align:right}
 .studies .iconbtn{vertical-align:middle}
 .studies thead .iconbtn svg,.studies td .iconbtn svg{width:14px;height:14px}
-.studies .rn{position:sticky;left:0;width:44px;background:#FAF9FE;color:var(--muted);font-weight:400;text-align:right;padding:0 10px;z-index:1}
+.studies .rn{position:sticky;left:0;width:var(--rn);min-width:var(--rn);background:#FAF9FE;color:var(--muted);font-weight:400;text-align:right;padding:0 10px;z-index:1}
 .studies thead .rn{z-index:3}
+.studies .study{position:sticky;left:var(--rn);z-index:1;background:#fff}
+.studies thead .study{z-index:3;background:#FAF9FE}
+.gridscroll:has(.studies){scroll-padding-left:calc(var(--rn) + var(--study))}
 .studies td input{width:100%;height:31px;border:0;background:transparent;padding:0 10px;border-radius:0}
 .studies td input.cited{box-shadow:inset 3px 0 0 var(--c2)}
 .sources{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:10px;max-height:46vh;overflow:auto}
@@ -201,7 +204,7 @@ table.mapping{border-collapse:collapse;width:100%;font-size:13px}
 .setup summary{font-weight:600;cursor:pointer}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end}
 .results,.column,.report{display:grid;gap:14px;grid-template-columns:minmax(0,1fr);align-content:start}
-.columns{display:grid;gap:14px;grid-template-columns:minmax(0,2fr) minmax(0,3fr)}
+.columns{display:grid;gap:14px;grid-template-columns:minmax(360px,2fr) minmax(0,3fr)}
 @media (max-width:1250px){.columns{grid-template-columns:minmax(0,1fr)}}
 .part{padding:14px 16px}
 .part>header{display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap}

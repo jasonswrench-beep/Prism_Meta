@@ -12,6 +12,8 @@ use crate::files::check_header;
 use crate::project::{Kind, Measure, Project};
 use crate::Result;
 
+const SPARE_ROWS: usize = 10;
+
 #[derive(Deserialize)]
 struct Handoff {
     /// The program that made the file, as people know it.
@@ -64,7 +66,8 @@ pub fn from_bytes(bytes: &[u8]) -> Result<(Project, String)> {
         }
     }
     p.rows.clear();
-    p.add_rows(h.rows.len());
+    // Empty rows below them, as in a new project, so that a study can be typed at once.
+    p.add_rows(h.rows.len() + SPARE_ROWS);
     for (i, cells) in h.rows.iter().enumerate() {
         let row = p.rows[i].id;
         for (key, cell) in cells {
@@ -91,7 +94,8 @@ mod tests {
     fn the_documented_example_opens() {
         let (p, from) = from_bytes(include_bytes!("../../../docs/examples/handoff.pmetax")).unwrap();
         assert_eq!(from, "PrismStatistics");
-        assert_eq!(p.rows.len(), 4);
+        assert_eq!(p.rows.len(), 4 + SPARE_ROWS);
+        assert!(p.rows[4..].iter().all(|r| r.cells.is_empty()));
         // The last study reports t, which gets a column of its own.
         assert_eq!(p.rows[3].cells["t"], "3.1");
         assert_eq!(p.rows[0].cells["r"], "0.42");

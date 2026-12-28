@@ -33,7 +33,8 @@ Prism Meta stands alone, and another program can start it with data already fill
 3. Prism Meta opens it as a new, unsaved project. It never changes the hand-off file.
 
 If Prism Meta is already open, a second window opens and the first is left alone. The installer doesn't register
-`.pmetax` with Windows, because people aren't meant to open those files by hand.
+`.pmetax` with Windows, because people aren't meant to open those files by double-clicking them. **File > Open project**
+does list them, for a file that a program saved without starting Prism Meta.
 
 This side is built. PrismStatistics still needs a menu item that finds the installed program, writes the file and starts it.
 

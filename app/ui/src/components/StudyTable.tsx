@@ -1,6 +1,6 @@
 // The study table: a row for each effect size. Each cell is a text field that is sent to the engine when it is left.
 
-import { useEffect, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
+import { useEffect, useState, type ClipboardEvent, type CSSProperties, type KeyboardEvent } from 'react';
 import { call, type Column, type ProjectState } from '../bridge';
 import { Icon } from './Icon';
 
@@ -116,7 +116,8 @@ export function StudyTable({ state, run, onAddModerator, onImport }: Props) {
           </span>
         </div>
       )}
-      <div className="gridscroll">
+      {/* The Study column stays beside the row numbers, so its place depends on how many digits they have. */}
+      <div className="gridscroll" style={{ '--rn': `${Math.max(44, 22 + 9 * String(rows.length).length)}px`, '--study': `${WIDTH.label}px` } as CSSProperties}>
         <table className="studies">
           <thead>
             <tr>
@@ -124,7 +125,7 @@ export function StudyTable({ state, run, onAddModerator, onImport }: Props) {
                 <span className="sr">Row</span>
               </th>
               {columns.map((c) => (
-                <th key={c.id} scope="col" className={c.role} style={{ minWidth: WIDTH[c.role] }}>
+                <th key={c.id} scope="col" className={c.id === 'study' ? 'label study' : c.role} style={{ minWidth: WIDTH[c.role] }}>
                   {c.name}
                   {c.role === 'moderator' && (
                     <button type="button" className="iconbtn" aria-label={`Remove the moderator ${c.name}`} title="Remove this moderator" onClick={() => run('delete_moderator', { col: c.id })}>
@@ -162,7 +163,7 @@ export function StudyTable({ state, run, onAddModerator, onImport }: Props) {
                   const text = r.cells[c.id] ?? '';
                   const cites = c.id === 'study' ? citations.get(text.toLowerCase()) : undefined;
                   return (
-                    <td key={c.id}>
+                    <td key={c.id} className={c.id === 'study' ? 'study' : undefined}>
                       <input
                         // A new value from the engine (undo, paste) replaces the field.
                         key={text}
