@@ -4,7 +4,8 @@
 
 Fixes for faults found while the manual was written.
 
-- The Study column stays in view while you move across the study table.
+- The Study column stays in view while you move across the study table, and the effect size column no longer covers the
+  cell you are in.
 - A row with something wrong in it, such as a word where a number belongs, says so before it says what is missing.
 - The status bar counts the rows that have an effect size, not every row with something in it.
 - **File > Open project** also lists the hand-off files (`.pmetax`) of other Prism programs.
@@ -12,6 +13,8 @@ Fixes for faults found while the manual was written.
 - A title that ends in a question mark no longer gets a full stop after it in a study's source line.
 - The Summary table has more room in a smaller window.
 - A project from another program starts with empty rows below its studies.
+- The bubble plot's axis has no marks between whole numbers for a moderator such as year.
+- A message such as "File saved." stays its full time when it follows another one.
 - About no longer calls the program an early build, and the plots' "Gray, for print" is in American spelling.
 
 ## 0.1.0

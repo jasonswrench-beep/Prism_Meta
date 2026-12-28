@@ -1,6 +1,6 @@
 // The study table: a row for each effect size. Each cell is a text field that is sent to the engine when it is left.
 
-import { useEffect, useState, type ClipboardEvent, type CSSProperties, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type ClipboardEvent, type CSSProperties, type KeyboardEvent } from 'react';
 import { call, type Column, type ProjectState } from '../bridge';
 import { Icon } from './Icon';
 
@@ -70,6 +70,21 @@ export function StudyTable({ state, run, onAddModerator, onImport }: Props) {
     };
   }, [state.project, scale.id]);
 
+  // The columns that stay on the right are as wide as their longest entry. A cell that gets the focus is kept clear of
+  // them, also when they grow after it got it.
+  const grid = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const g = grid.current;
+    const effect = g?.querySelector<HTMLElement>('th.effect');
+    if (!g || !effect) return;
+    const watch = new ResizeObserver(() => {
+      g.style.scrollPaddingRight = `${effect.offsetWidth + ((effect.nextElementSibling as HTMLElement | null)?.offsetWidth ?? 0)}px`;
+      if (g.contains(document.activeElement)) document.activeElement?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    });
+    watch.observe(effect);
+    return () => watch.disconnect();
+  }, []);
+
   const onPaste = (e: ClipboardEvent<HTMLInputElement>, row: number, col: string) => {
     const text = e.clipboardData.getData('text/plain');
     // One value pastes into the field as usual; a block goes to the engine.
@@ -117,7 +132,7 @@ export function StudyTable({ state, run, onAddModerator, onImport }: Props) {
         </div>
       )}
       {/* The Study column stays beside the row numbers, so its place depends on how many digits they have. */}
-      <div className="gridscroll" style={{ '--rn': `${Math.max(44, 22 + 9 * String(rows.length).length)}px`, '--study': `${WIDTH.label}px` } as CSSProperties}>
+      <div className="gridscroll" ref={grid} style={{ '--rn': `${Math.max(44, 22 + 9 * String(rows.length).length)}px`, '--study': `${WIDTH.label}px` } as CSSProperties}>
         <table className="studies">
           <thead>
             <tr>
