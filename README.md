@@ -5,7 +5,7 @@
 A desktop program for meta-analysis. It combines effect sizes from many studies into a summary estimate and draws
 forest and funnel plots. Part of the PrismOpenResearch suite.
 
-> **Status: the first version, 0.1.0.** The results are [checked against R's metafor](docs/validation.md).
+> **Status: version 0.1.1.** The results are [checked against R's metafor](docs/validation.md).
 
 What it does now:
 

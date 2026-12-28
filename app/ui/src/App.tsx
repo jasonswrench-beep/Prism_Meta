@@ -34,14 +34,16 @@ export function App() {
   const [recovery, setRecovery] = useState<string | null>(null);
   const [recent, setRecent] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [toast, setToast] = useState('');
+  // An object, so that a second message starts its own time even when its words are the same.
+  const [toast, setToast] = useState({ text: '' });
+  const say = useCallback((text: string) => setToast({ text }), []);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
 
   useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => setToast(''), 3500);
+    if (!toast.text) return;
+    const t = setTimeout(() => say(''), 3500);
     return () => clearTimeout(t);
-  }, [toast]);
+  }, [toast, say]);
 
   /** Runs one command after the ones before it. Answers whether it worked; a failure is shown. */
   const run = useCallback((cmd: string, args?: unknown): Promise<boolean> => {
@@ -78,11 +80,11 @@ export function App() {
         args = { path };
       }
       const ok = await run('save', args);
-      if (ok) setToast('Project saved.');
+      if (ok) say('Project saved.');
       refreshRecent();
       return ok;
     },
-    [run, settled, refreshRecent],
+    [run, settled, refreshRecent, say],
   );
 
   /** Whether the open project may be let go: it is saved, or the person said what to do with the changes. */
@@ -303,8 +305,8 @@ export function App() {
               </div>
             )}
             {screen === 'studies' && state && <StudyTable state={state} run={run} onAddModerator={() => setDialog('moderator')} onImport={pickImport} />}
-            {screen === 'analyses' && state && <Analyses state={state} run={run} chosen={analysis} onChoose={setAnalysis} onAdd={addAnalysis} say={setToast} onError={setError} />}
-            {screen === 'report' && state && <Report state={state} run={run} settled={settled} say={setToast} onError={setError} />}
+            {screen === 'analyses' && state && <Analyses state={state} run={run} chosen={analysis} onChoose={setAnalysis} onAdd={addAnalysis} say={say} onError={setError} />}
+            {screen === 'report' && state && <Report state={state} run={run} settled={settled} say={say} onError={setError} />}
           </div>
         </main>
       </div>
@@ -353,7 +355,7 @@ export function App() {
           onImport={async (ids, done) => {
             if (!(await run('sources_add', { path: importing, ids }))) return;
             setImporting(null);
-            setToast(done);
+            say(done);
           }}
         />
       )}
@@ -365,7 +367,7 @@ export function App() {
           onImport={async (args, rows) => {
             if (!(await run('import', args))) return;
             setImporting(null);
-            setToast(`${rows} ${rows === 1 ? 'row' : 'rows'} imported.`);
+            say(`${rows} ${rows === 1 ? 'row' : 'rows'} imported.`);
           }}
         />
       )}
@@ -437,8 +439,8 @@ export function App() {
           <p>{error}</p>
         </Modal>
       )}
-      <div className={`toast ${toast ? 'show' : ''}`} role="status" aria-live="polite">
-        {toast}
+      <div className={`toast ${toast.text ? 'show' : ''}`} role="status" aria-live="polite">
+        {toast.text}
       </div>
     </div>
   );

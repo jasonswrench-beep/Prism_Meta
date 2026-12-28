@@ -163,7 +163,18 @@ impl Axis {
 /// Round values covering [lo, hi]: steps of 1, 2, 2.5 or 5 times a power of ten, about `n` of them.
 fn ticks(lo: f64, hi: f64, n: usize) -> Vec<f64> {
     let (lo, hi) = if hi - lo > 1e-12 { (lo, hi) } else { (lo - 1.0, hi + 1.0) };
+    marks(lo, hi, round_step(lo, hi, n))
+}
+
+/// The same for values that are all whole numbers, such as years: no mark falls between two of them.
+fn whole_ticks(lo: f64, hi: f64, n: usize) -> Vec<f64> {
+    let (lo, hi) = if hi - lo > 1e-12 { (lo, hi) } else { (lo - 1.0, hi + 1.0) };
     let step = round_step(lo, hi, n);
+    // Of the round steps, those under 1 and 2.5 aren't whole.
+    marks(lo, hi, if step < 1.0 { 1.0 } else if step == 2.5 { 5.0 } else { step })
+}
+
+fn marks(lo: f64, hi: f64, step: f64) -> Vec<f64> {
     let (first, last) = ((lo / step + 1e-9).floor(), (hi / step - 1e-9).ceil());
     (0..=(last - first) as usize).map(|k| (first + k as f64) * step).map(|v| if v.abs() < step * 1e-9 { 0.0 } else { v }).collect()
 }
@@ -582,7 +593,7 @@ pub fn bubble(a: &Analysis, look: &BubbleLook) -> Result<Plot> {
     let ratio = scale.is_ratio();
     let place = |v: f64| if ratio { v } else { scale.reported(v) };
     let (first, last) = m.x.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), v| (l.min(*v), h.max(*v)));
-    let xs = ticks(first, last, 6);
+    let xs = if m.x.iter().all(|v| v.fract() == 0.0) { whole_ticks(first, last, 6) } else { ticks(first, last, 6) };
     let line: Vec<(f64, Interval)> = (0..=60).map(|i| first + (last - first) * f64::from(i) / 60.0).map(|x| (x, m.at(x))).collect();
     let shown = |i: &Interval| if look.band { [i.lower, i.upper] } else { [i.estimate; 2] };
     let (lo, hi) = a.studies.iter().map(|s| s.effect.y).chain(line.iter().flat_map(|(_, i)| shown(i))).map(place).fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), v| (l.min(v), h.max(v)));
@@ -702,6 +713,9 @@ mod tests {
     #[test]
     fn axes_have_round_marks_that_cover_the_values() {
         assert_eq!(ticks(-0.31, 0.78, 5), [-0.5, -0.25, 0.0, 0.25, 0.5, 0.75, 1.0]);
+        assert_eq!(ticks(2006.0, 2020.0, 6), [2005.0, 2007.5, 2010.0, 2012.5, 2015.0, 2017.5, 2020.0]);
+        assert_eq!(whole_ticks(2006.0, 2020.0, 6), [2005.0, 2010.0, 2015.0, 2020.0]);
+        assert_eq!(whole_ticks(2018.0, 2020.0, 6), [2018.0, 2019.0, 2020.0]);
         let r: Vec<String> = ratio_ticks(0.3f64.ln(), 4f64.ln()).iter().map(|v| ratio_text(*v)).collect();
         assert_eq!(r, ["0.2", "0.5", "1", "2", "5"]);
         for (lo, hi) in [(-9.0, 9.0), (0.0, 0.0), (0.1, 0.11), (-40.0, 40.0), (30.0, 31.0), (-31.0, -30.0)] {
