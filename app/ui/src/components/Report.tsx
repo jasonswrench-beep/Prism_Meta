@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { askPath, call, type AnalysisPart, type Piece, type Plot, type ProjectState, type SavedAnalysis, type TableData } from '../bridge';
+import { AddSelect } from './AddSelect';
 import { Icon } from './Icon';
 import { ApaTable, Marked } from './Marked';
 
@@ -80,15 +81,14 @@ export function Report({ state, run, settled, say, onError }: Props) {
           Text
         </button>
         {analyses.length > 0 && (
-          <select
-            aria-label="Add part of an analysis"
-            value=""
-            onChange={(e) => {
-              const [piece, analysis] = e.target.value.split('/');
+          <AddSelect
+            label="Add part of an analysis"
+            prompt="Add from an analysis…"
+            onAdd={(value) => {
+              const [piece, analysis] = value.split('/');
               set([...report, { piece: piece as AnalysisPart, analysis: Number(analysis) }]);
             }}
           >
-            <option value="">Add from an analysis…</option>
             {analyses.map((a) => (
               <optgroup key={a.id} label={a.name}>
                 {PARTS.filter(([id]) => has(a, id)).map(([id, label]) => (
@@ -98,7 +98,7 @@ export function Report({ state, run, settled, say, onError }: Props) {
                 ))}
               </optgroup>
             ))}
-          </select>
+          </AddSelect>
         )}
         <button type="button" className="btn primary" disabled={!report.length} onClick={save}>
           <Icon name="save" />

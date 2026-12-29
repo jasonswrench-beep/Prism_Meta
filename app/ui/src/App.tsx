@@ -22,6 +22,12 @@ const SCREENS: { id: Screen; label: string; icon: IconName }[] = [
   { id: 'report', label: 'Report', icon: 'report' },
 ];
 
+/** The areas F6 goes through, in order. */
+const AREAS = ['.menubar', '.rail', '.main'];
+
+/** Whether nothing has the focus, as when the control that had it is gone. */
+const focusLost = () => !document.activeElement || document.activeElement === document.body;
+
 const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 
 export function App() {
@@ -62,7 +68,9 @@ export function App() {
 
   /** The project as the engine has it, after the cell being typed in has been sent. */
   const settled = useCallback(async () => {
-    (document.activeElement as HTMLElement | null)?.blur();
+    // Only a text field has something to send. Buttons and lists keep the focus.
+    const at = document.activeElement;
+    if (at instanceof HTMLInputElement || at instanceof HTMLTextAreaElement) at.blur();
     await queue.current;
     return call('state');
   }, []);
@@ -191,6 +199,62 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [save, open, startNew, undo]);
 
+  // A new screen, or the first analysis, replaces the button that was pressed for it. The focus then goes to the main area,
+  // so that Tab carries on from there.
+  const view = useRef<HTMLDivElement>(null);
+  const focusView = useCallback(() => {
+    const v = view.current;
+    if (!v) return;
+    // It can take the focus only now: always would mean that a click on an empty place took it too.
+    v.tabIndex = -1;
+    v.focus({ preventScroll: true });
+    v.addEventListener('blur', () => v.removeAttribute('tabindex'), { once: true });
+  }, []);
+  const noAnalyses = !state?.project.analyses.length;
+  useEffect(() => {
+    if (focusLost() && !document.querySelector('[role="dialog"]')) focusView();
+  }, [screen, !state, noAnalyses, focusView]);
+
+  // Where the focus last was in the study table and in the main area, for the two commands below.
+  const lastCell = useRef<{ row: string; col: string; id: number } | null>(null);
+  const lastInMain = useRef<HTMLElement | null>(null);
+  const cellAt = (row: number, col: string) => document.querySelector<HTMLInputElement>(`.studies input[data-row="${row}"][data-col="${col}"]`);
+  const onMainFocus = (el: HTMLElement) => {
+    lastInMain.current = el;
+    const { row, col, id } = el.dataset;
+    if (row && col && id) lastCell.current = { row, col, id: Number(id) };
+  };
+
+  const deleteRow = () => {
+    const at = lastCell.current;
+    const cell = at && cellAt(Number(at.row), at.col);
+    if (!at || Number(cell?.dataset.id) !== at.id) return setError('Click a cell in the row you want to delete, and choose this again.');
+    (cellAt(Number(at.row) + 1, at.col) ?? cellAt(Number(at.row) - 1, at.col))?.focus();
+    run('delete_rows', { rows: [at.id] });
+  };
+
+  // F6 moves between the menu bar, the screens and the main area, so nobody has to press Tab through a long table.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'F6' || e.ctrlKey || e.altKey || e.metaKey || document.querySelector('[role="dialog"]')) return;
+      e.preventDefault();
+      const now = AREAS.findIndex((a) => document.activeElement?.closest(a));
+      const next = AREAS[(Math.max(now, e.shiftKey ? 0 : -1) + (e.shiftKey ? AREAS.length - 1 : 1)) % AREAS.length];
+      if (next === '.main') {
+        const last = lastInMain.current;
+        // A cell is a new field once its text has changed, so it is found by its place.
+        const cell = last?.dataset.col ? cellAt(Number(last.dataset.row), last.dataset.col) : null;
+        const back = cell ?? (last?.isConnected && last !== view.current ? last : null);
+        if (back) back.focus();
+        else focusView();
+      } else {
+        document.querySelector<HTMLElement>(`${next} [aria-current="page"], ${next} button:not(:disabled)`)?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [focusView]);
+
   const need = (f: () => void) => (state ? f : undefined);
   const menus: Menu[] = [
     {
@@ -226,6 +290,7 @@ export function App() {
         { label: 'Import from Prism Reference Manager…', onSelect: need(pickSources) },
         '-',
         { label: 'Add 10 rows', onSelect: need(() => (setScreen('studies'), run('add_rows', { count: 10 }))) },
+        { label: 'Delete current row', onSelect: state && screen === 'studies' ? deleteRow : undefined },
         { label: 'Add moderator…', onSelect: need(() => (setScreen('studies'), setDialog('moderator'))) },
       ],
     },
@@ -268,8 +333,8 @@ export function App() {
             </button>
           ))}
         </nav>
-        <main className="main">
-          <div className="view">
+        <main className="main" onFocus={(e) => onMainFocus(e.target)}>
+          <div className="view" ref={view} role="group" aria-label={SCREENS.find((s) => s.id === screen)?.label}>
             {(screen === 'home' || !state) && (
               <div className="welcome">
                 <h1>
