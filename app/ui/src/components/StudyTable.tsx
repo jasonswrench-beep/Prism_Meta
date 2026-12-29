@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ClipboardEvent, type CSSProperties, type KeyboardEvent } from 'react';
 import { call, type Column, type ProjectState } from '../bridge';
+import { AddSelect } from './AddSelect';
 import { Icon } from './Icon';
 
 interface Props {
@@ -73,6 +74,7 @@ export function StudyTable({ state, run, onAddModerator, onImport }: Props) {
   // The columns that stay on the right are as wide as their longest entry. A cell that gets the focus is kept clear of
   // them, also when they grow after it got it.
   const grid = useRef<HTMLDivElement>(null);
+  const addModerator = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const g = grid.current;
     const effect = g?.querySelector<HTMLElement>('th.effect');
@@ -109,16 +111,15 @@ export function StudyTable({ state, run, onAddModerator, onImport }: Props) {
           Add 10 rows
         </button>
         {state.more_statistics.length > 0 && (
-          <select aria-label="Add a statistic" title="For studies that report something else, such as t or p" value="" onChange={(e) => run('add_statistic', { col: e.target.value })}>
-            <option value="">Add statistic…</option>
+          <AddSelect label="Add a statistic" title="For studies that report something else, such as t or p" prompt="Add statistic…" onAdd={(col) => run('add_statistic', { col })}>
             {state.more_statistics.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}
               </option>
             ))}
-          </select>
+          </AddSelect>
         )}
-        <button type="button" className="btn" onClick={onAddModerator}>
+        <button type="button" className="btn" ref={addModerator} onClick={onAddModerator}>
           <Icon name="plus" />
           Add moderator
         </button>
@@ -143,7 +144,12 @@ export function StudyTable({ state, run, onAddModerator, onImport }: Props) {
                 <th key={c.id} scope="col" className={c.id === 'study' ? 'label study' : c.role} style={{ minWidth: WIDTH[c.role] }}>
                   {c.name}
                   {c.role === 'moderator' && (
-                    <button type="button" className="iconbtn" aria-label={`Remove the moderator ${c.name}`} title="Remove this moderator" onClick={() => run('delete_moderator', { col: c.id })}>
+                    <button type="button" className="iconbtn" aria-label={`Remove the moderator ${c.name}`} title="Remove this moderator" onClick={() => {
+                        // This button goes with its column.
+                        addModerator.current?.focus();
+                        run('delete_moderator', { col: c.id });
+                      }}
+                    >
                       <Icon name="close" />
                     </button>
                   )}
@@ -188,6 +194,7 @@ export function StudyTable({ state, run, onAddModerator, onImport }: Props) {
                         aria-label={`${c.name}, row ${i + 1}`}
                         aria-invalid={problems.has(`${r.id}/${c.id}`) || undefined}
                         data-row={i}
+                        data-id={r.id}
                         data-col={c.id}
                         onKeyDown={onKey}
                         onPaste={(e) => onPaste(e, r.id, c.id)}

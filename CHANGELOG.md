@@ -15,6 +15,10 @@ Fixes for faults found while the manual was written.
 - A project from another program starts with empty rows below its studies.
 - The bubble plot's axis has no marks between whole numbers for a moderator such as year.
 - A message such as "File saved." stays its full time when it follows another one.
+- Without a mouse: F6 moves between the menu bar, the screens and the main area, **Studies > Delete current row** deletes a
+  row, the arrow keys open "Add statistic…" and "Add from an analysis…" instead of adding the first item, a menu with
+  nothing to choose can be closed with Escape, and the focus is no longer lost when a button disappears.
+- In Windows high contrast, the control with the focus and the selected tab can be seen.
 - About no longer calls the program an early build, and the plots' "Gray, for print" is in American spelling.
 
 ## 0.1.0

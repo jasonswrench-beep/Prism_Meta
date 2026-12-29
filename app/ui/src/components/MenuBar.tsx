@@ -67,12 +67,16 @@ export function MenuBar({ menus }: { menus: Menu[] }) {
 
   useEffect(() => {
     if (open === null) return;
-    const first = barRef.current?.querySelector<HTMLElement>(`[data-menu="${open}"] [role=menuitem]:not([aria-disabled=true])`);
+    // A menu with nothing to choose takes the focus too, so that the arrow keys and Escape work in it.
+    const item = `[data-menu="${open}"] [role=menuitem]`;
+    const first = barRef.current?.querySelector<HTMLElement>(`${item}:not([aria-disabled=true])`) ?? barRef.current?.querySelector<HTMLElement>(item);
     first?.focus();
   }, [open]);
 
   const choose = (item: MenuItem) => {
     if (item.disabled || item.later || !item.onSelect) return;
+    // The item is about to be hidden, so its menu's button takes the focus.
+    barRef.current?.querySelector<HTMLElement>(`[data-top="${open}"]`)?.focus();
     setOpen(null);
     setSub(null);
     item.onSelect();
