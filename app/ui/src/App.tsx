@@ -248,7 +248,9 @@ export function App() {
         if (back) back.focus();
         else focusView();
       } else {
-        document.querySelector<HTMLElement>(`${next} [aria-current="page"], ${next} button:not(:disabled)`)?.focus();
+        // One selector for both would take whichever comes first on the page, which is always Home.
+        const find = (what: string) => document.querySelector<HTMLElement>(`${next} ${what}`);
+        (find('[aria-current="page"]') ?? find('button:not(:disabled)'))?.focus();
       }
     };
     window.addEventListener('keydown', onKey);
