@@ -8,7 +8,8 @@ Fixes for faults found while the training videos were made.
 - **Studies > Show formula of current row** shows how a row's effect size was calculated, or what it still needs. Until now
   the formula showed only under the mouse pointer.
 - A statistic or moderator that is added to the study table is moved into view.
-- What a row still needs is written on two lines, so that it covers less of the study table.
+- What a row still needs is written on two lines. When that column gets wider, the study table moves along, so that the
+  last column in view isn't covered.
 - A project that is opened starts at the left of its study table, wherever the one before it was.
 - After another project is opened, **Studies > Delete current row** waits until you click a cell in it. It could delete the
   row with the number that was last used in the project before.

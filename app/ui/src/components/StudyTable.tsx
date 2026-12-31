@@ -68,7 +68,7 @@ export function StudyTable({ state, run, onAddModerator, onImport, explained, on
 
   const [chosen, setChosen] = useState('');
   const scale = state.scales.find((s) => s.id === chosen) ?? state.scales[0];
-  const [effects, setEffects] = useState(new Map<number, RowEffect>());
+  const [effects, setEffects] = useState<Map<number, RowEffect> | null>(null);
   useEffect(() => {
     let current = true;
     call<RowEffect[]>('effects', { scale: scale.id }).then(
@@ -80,21 +80,58 @@ export function StudyTable({ state, run, onAddModerator, onImport, explained, on
     };
   }, [state.project, scale.id]);
 
-  // The columns that stay on the right are as wide as their longest entry. A cell that gets the focus is kept clear of
-  // them, also when they grow after it got it.
+  // The columns that stay on the right are as wide as their longest entry. When they grow, the table moves along, so that
+  // the last column in view isn't covered; a cell that has the focus comes first.
   const grid = useRef<HTMLDivElement>(null);
   const addModerator = useRef<HTMLButtonElement>(null);
+  const settled = useRef(false);
+  const noteLast = useRef(() => {});
   useEffect(() => {
     const g = grid.current;
     const effect = g?.querySelector<HTMLElement>('th.effect');
     if (!g || !effect) return;
-    const watch = new ResizeObserver(() => {
-      g.style.scrollPaddingRight = `${effect.offsetWidth + ((effect.nextElementSibling as HTMLElement | null)?.offsetWidth ?? 0)}px`;
+    let last: string | undefined;
+    let width = effect.offsetWidth;
+    const note = () => {
+      // Just after the columns grew, what they cover now was still in view: the observer below comes next.
+      if (effect.offsetWidth !== width) return;
+      const edge = effect.getBoundingClientRect().left;
+      // A column counts as in view when at least half of it is.
+      const inView = [...g.querySelectorAll<HTMLElement>('th[data-col]')].filter((h) => {
+        const { left, right } = h.getBoundingClientRect();
+        return (left + right) / 2 <= edge;
+      });
+      last = inView[inView.length - 1]?.dataset.col;
+    };
+    const watch = new ResizeObserver((entries) => {
+      const grew = effect.offsetWidth > width && !entries.some((e) => e.target === g);
+      width = effect.offsetWidth;
+      g.style.scrollPaddingRight = `${width + ((effect.nextElementSibling as HTMLElement | null)?.offsetWidth ?? 0)}px`;
+      // Not while the table is opening: it starts at its first column.
+      if (grew && settled.current && last) g.querySelector(`th[data-col="${last}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       if (g.contains(document.activeElement)) document.activeElement?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      note();
     });
     watch.observe(effect);
-    return () => watch.disconnect();
+    watch.observe(g);
+    noteLast.current = note;
+    g.addEventListener('scroll', note);
+    return () => {
+      watch.disconnect();
+      g.removeEventListener('scroll', note);
+    };
   }, []);
+
+  // The first effect sizes widen the column too. The table has settled once they have been drawn.
+  useEffect(() => {
+    if (!effects || settled.current) return;
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        settled.current = true;
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [effects]);
 
   // A column that was just added is brought into view: with many columns it would be past the edge.
   const known = useRef(columns.map((c) => c.id));
@@ -102,10 +139,11 @@ export function StudyTable({ state, run, onAddModerator, onImport, explained, on
     const added = columns.filter((c) => !known.current.includes(c.id));
     known.current = columns.map((c) => c.id);
     if (added.length === 1) grid.current?.querySelector(`th[data-col="${added[0].id}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    noteLast.current();
   }, [columns]);
 
   const explainedRow = rows.find((r) => r.id === explained);
-  const about = explained === null ? undefined : effects.get(explained);
+  const about = explained === null ? undefined : effects?.get(explained);
 
   const onPaste = (e: ClipboardEvent<HTMLInputElement>, row: number, col: string) => {
     const text = e.clipboardData.getData('text/plain');
@@ -225,7 +263,7 @@ export function StudyTable({ state, run, onAddModerator, onImport, explained, on
                     </td>
                   );
                 })}
-                <EffectCell e={effects.get(r.id)} />
+                <EffectCell e={effects?.get(r.id)} />
                 <td>
                   <button type="button" className="iconbtn" tabIndex={-1} aria-label={`Delete row ${i + 1}`} title="Delete this row" onClick={() => run('delete_rows', { rows: [r.id] })}>
                     <Icon name="close" />
