@@ -10,6 +10,8 @@ Fixes for faults found while the training videos were made.
 - A statistic or moderator that is added to the study table is moved into view.
 - What a row still needs is written on two lines, so that it covers less of the study table.
 - A project that is opened starts at the left of its study table, wherever the one before it was.
+- After another project is opened, **Studies > Delete current row** waits until you click a cell in it. It could delete the
+  row with the number that was last used in the project before.
 - In a smaller window, the buttons above the study table stay on one line.
 - The boxes for the words beside the forest plot are as wide as the panel, and the list of analyses shows a long name in full
   under the mouse pointer.

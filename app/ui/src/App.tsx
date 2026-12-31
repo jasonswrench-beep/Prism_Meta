@@ -60,6 +60,10 @@ export function App() {
     return () => clearTimeout(t);
   }, [toast, say]);
 
+  // Where the focus last was in the study table and in the main area, for F6 and the commands on the current row.
+  const lastCell = useRef<{ row: string; col: string; id: number } | null>(null);
+  const lastInMain = useRef<HTMLElement | null>(null);
+
   /** Runs one command after the ones before it. Answers whether it worked; a failure is shown. */
   const run = useCallback((cmd: string, args?: unknown): Promise<boolean> => {
     const job = queue.current.then(async () => {
@@ -70,6 +74,8 @@ export function App() {
           setState(now);
           if (OPENING.includes(cmd)) setOpened((n) => n + 1);
         });
+        // Another project can have a row with the same number, which nobody has clicked.
+        if (cmd === 'close' || OPENING.includes(cmd)) lastCell.current = lastInMain.current = null;
         return true;
       } catch (e) {
         setError((e as Error).message);
@@ -246,9 +252,6 @@ export function App() {
     if (focusLost() && !document.querySelector('[role="dialog"]')) focusView();
   }, [screen, !state, noAnalyses, focusView]);
 
-  // Where the focus last was in the study table and in the main area, for the two commands below.
-  const lastCell = useRef<{ row: string; col: string; id: number } | null>(null);
-  const lastInMain = useRef<HTMLElement | null>(null);
   const onMainFocus = (el: HTMLElement) => {
     lastInMain.current = el;
     const { row, col, id } = el.dataset;
