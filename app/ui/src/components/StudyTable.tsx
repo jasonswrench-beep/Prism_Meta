@@ -4,12 +4,16 @@ import { useEffect, useRef, useState, type ClipboardEvent, type CSSProperties, t
 import { call, type Column, type ProjectState } from '../bridge';
 import { AddSelect } from './AddSelect';
 import { Icon } from './Icon';
+import { Modal } from './Modal';
 
 interface Props {
   state: ProjectState;
   run: (cmd: string, args?: unknown) => void;
   onAddModerator: () => void;
   onImport: () => void;
+  /** The row whose formula is to be shown, by its id. */
+  explained: number | null;
+  onExplained: () => void;
 }
 
 /** A row's effect size, or why it has none yet. */
@@ -48,10 +52,15 @@ function EffectCell({ e }: { e?: RowEffect }) {
       </td>
     );
   }
-  return <td className={e ? 'effect needs' : 'effect'}>{e?.why}</td>;
+  if (!e?.why) return <td className="effect" />;
+  return (
+    <td className="effect needs" title={e.why}>
+      <span>{e.why}</span>
+    </td>
+  );
 }
 
-export function StudyTable({ state, run, onAddModerator, onImport }: Props) {
+export function StudyTable({ state, run, onAddModerator, onImport, explained, onExplained }: Props) {
   const { columns, rows } = state.project;
   const problems = new Set(state.problems.map((p) => `${p.row}/${p.col}`));
 
@@ -87,6 +96,17 @@ export function StudyTable({ state, run, onAddModerator, onImport }: Props) {
     return () => watch.disconnect();
   }, []);
 
+  // A column that was just added is brought into view: with many columns it would be past the edge.
+  const known = useRef(columns.map((c) => c.id));
+  useEffect(() => {
+    const added = columns.filter((c) => !known.current.includes(c.id));
+    known.current = columns.map((c) => c.id);
+    if (added.length === 1) grid.current?.querySelector(`th[data-col="${added[0].id}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [columns]);
+
+  const explainedRow = rows.find((r) => r.id === explained);
+  const about = explained === null ? undefined : effects.get(explained);
+
   const onPaste = (e: ClipboardEvent<HTMLInputElement>, row: number, col: string) => {
     const text = e.clipboardData.getData('text/plain');
     // One value pastes into the field as usual; a block goes to the engine.
@@ -100,8 +120,7 @@ export function StudyTable({ state, run, onAddModerator, onImport }: Props) {
     <div className="gridwrap">
       <div className="gridbar">
         <h2>Studies</h2>
-        <span className="muted">One row for each effect size. You can paste from a spreadsheet.</span>
-        <span className="spacer" />
+        <span className="muted hint">One row for each effect size. You can paste from a spreadsheet.</span>
         <button type="button" className="btn" onClick={onImport}>
           <Icon name="folder" />
           Import
@@ -141,7 +160,7 @@ export function StudyTable({ state, run, onAddModerator, onImport }: Props) {
                 <span className="sr">Row</span>
               </th>
               {columns.map((c) => (
-                <th key={c.id} scope="col" className={c.id === 'study' ? 'label study' : c.role} style={{ minWidth: WIDTH[c.role] }}>
+                <th key={c.id} scope="col" data-col={c.id} className={c.id === 'study' ? 'label study' : c.role} style={{ minWidth: WIDTH[c.role] }}>
                   {c.name}
                   {c.role === 'moderator' && (
                     <button type="button" className="iconbtn" aria-label={`Remove the moderator ${c.name}`} title="Remove this moderator" onClick={() => {
@@ -217,6 +236,32 @@ export function StudyTable({ state, run, onAddModerator, onImport }: Props) {
           </tbody>
         </table>
       </div>
+      {explainedRow && (
+        <Modal
+          title={`Row ${rows.indexOf(explainedRow) + 1}${explainedRow.cells.study ? `: ${explainedRow.cells.study}` : ''}`}
+          onClose={onExplained}
+          footer={
+            <button type="button" className="btn primary" data-autofocus onClick={onExplained}>
+              OK
+            </button>
+          }
+        >
+          {about?.effect ? (
+            <div>
+              <p>
+                <b>
+                  {scale.name} {show(about.effect.y)} (SE {show(Math.sqrt(about.effect.v))})
+                </b>
+              </p>
+              <p>From {about.effect.from}.</p>
+              <p>{about.effect.formula}</p>
+              {about.effect.note && <p className="muted">{about.effect.note}</p>}
+            </div>
+          ) : (
+            <p>{about?.why ?? 'This row is empty, so it has no effect size yet.'}</p>
+          )}
+        </Modal>
+      )}
     </div>
   );
 }

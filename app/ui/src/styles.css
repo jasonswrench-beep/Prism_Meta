@@ -114,6 +114,7 @@ h1{font-size:28px}h2{font-size:18px}h3{font-size:15px}
 /* ---------- data grid ---------- */
 .gridwrap{height:100%;display:flex;flex-direction:column;gap:10px}
 .gridbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.gridbar .hint{flex:1 1 180px;line-height:1.3}
 .gridscroll{flex:1;min-height:0;overflow:auto;border:1px solid var(--line);border-radius:var(--radius);background:#fff}
 
 
@@ -175,6 +176,8 @@ table.studies{border-collapse:separate;border-spacing:0;font-size:13px;width:100
 .studies td.effect{font-feature-settings:"tnum" 1}
 .studies td.effect svg{width:14px;height:14px;margin-left:4px;vertical-align:-2px;color:var(--c2)}
 .studies td.needs{color:var(--warn-ink);text-align:left}
+/* On two lines at most, so that it doesn't cover the cells that are still to be filled in. */
+.studies td.needs span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;white-space:normal;width:max-content;max-width:265px;font-size:12px;line-height:14px}
 select{border:1px solid var(--line);border-radius:8px;padding:7px 10px;background:#fff;max-width:100%}
 .studies th select{padding:2px 4px;font-weight:600}
 textarea.textinput{resize:vertical}
@@ -186,6 +189,7 @@ table.mapping{border-collapse:collapse;width:100%;font-size:13px}
 .mapping td.num{text-align:right}
 .mapping thead th{color:var(--muted);font-weight:600}
 .mapping tbody th{font-weight:600}
+.nowrap{white-space:nowrap}
 .mapping small{display:block}
 .used{font-feature-settings:"tnum" 1}
 .used input{accent-color:var(--accent)}

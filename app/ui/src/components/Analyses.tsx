@@ -197,7 +197,7 @@ export function Analyses({ state, run, chosen, onChoose, onAdd, say, onError }: 
     <div className="analyses">
       <aside className="setup card" aria-label="Analysis setup">
         <div className="picker">
-          <select aria-label="Analysis" value={a.id} onChange={(e) => onChoose(Number(e.target.value))}>
+          <select aria-label="Analysis" title={a.name} value={a.id} onChange={(e) => onChoose(Number(e.target.value))}>
             {analyses.map((x) => (
               <option key={x.id} value={x.id}>
                 {x.name}
@@ -261,9 +261,9 @@ export function Analyses({ state, run, chosen, onChoose, onAdd, say, onError }: 
           <Pick label="Decimals" value={String(a.forest.decimals)} options={['1', '2', '3', '4'].map((d): [string, string] => [d, d])} onSet={(d) => forest({ decimals: Number(d) })} />
           <Pick label="Style" value={a.forest.style} options={STYLES} onSet={(style) => forest({ style })} />
           <Field label="Axis title" value={a.forest.axis} placeholder="Usual title" onSet={(axis) => forest({ axis })} />
+          <Field label="Words on the left" value={a.forest.left} placeholder="Favors control" onSet={(left) => forest({ left })} />
+          <Field label="Words on the right" value={a.forest.right} placeholder="Favors treatment" onSet={(right) => forest({ right })} />
           <div className="two">
-            <Field label="Words on the left" value={a.forest.left} placeholder="Favors control" onSet={(left) => forest({ left })} />
-            <Field label="Words on the right" value={a.forest.right} placeholder="Favors treatment" onSet={(right) => forest({ right })} />
             <Field label="Left end of axis" number value={String(a.forest.min ?? '')} placeholder="Auto" onSet={end('min')} />
             <Field label="Right end of axis" number value={String(a.forest.max ?? '')} placeholder="Auto" onSet={end('max')} />
           </div>

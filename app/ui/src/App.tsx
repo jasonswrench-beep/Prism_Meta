@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import banner from './assets/prism-meta-banner.webp';
 import logo from './assets/PrismMeta.svg';
 import { askPath, call, isMac, onCloseRequest, onFileAsked, openedWith, shortcut, TO_OPEN, type ProjectState } from './bridge';
@@ -24,6 +25,10 @@ const SCREENS: { id: Screen; label: string; icon: IconName }[] = [
 
 /** The areas F6 goes through, in order. */
 const AREAS = ['.menubar', '.rail', '.main'];
+/** The commands that put another project in place of the open one. */
+const OPENING = ['new_project', 'open', 'recover'];
+
+const cellAt = (row: number, col: string) => document.querySelector<HTMLInputElement>(`.studies input[data-row="${row}"][data-col="${col}"]`);
 
 /** Whether nothing has the focus, as when the control that had it is gone. */
 const focusLost = () => !document.activeElement || document.activeElement === document.body;
@@ -37,6 +42,10 @@ export function App() {
   const [importing, setImporting] = useState<string | null>(null);
   const [analysis, setAnalysis] = useState<number | null>(null);
   const [asking, setAsking] = useState<{ answer: (a: SaveAnswer) => void } | null>(null);
+  // Counts the projects opened, so that a new one starts with a fresh study table.
+  const [opened, setOpened] = useState(0);
+  /** The row whose formula is being shown. */
+  const [explained, setExplained] = useState<number | null>(null);
   const [recovery, setRecovery] = useState<string | null>(null);
   const [recent, setRecent] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -55,7 +64,12 @@ export function App() {
   const run = useCallback((cmd: string, args?: unknown): Promise<boolean> => {
     const job = queue.current.then(async () => {
       try {
-        setState(await call(cmd, args));
+        const now = await call(cmd, args);
+        // Drawn at once, so that what waits for this command finds the new fields.
+        flushSync(() => {
+          setState(now);
+          if (OPENING.includes(cmd)) setOpened((n) => n + 1);
+        });
         return true;
       } catch (e) {
         setError((e as Error).message);
@@ -64,6 +78,23 @@ export function App() {
     });
     queue.current = job;
     return job;
+  }, []);
+
+  /** Does something that sends the text field being typed in, and then gives that field the focus back. */
+  const keepingField = useCallback(async <T,>(work: () => Promise<T>): Promise<T> => {
+    const at = document.activeElement;
+    if (!(at instanceof HTMLInputElement || at instanceof HTMLTextAreaElement) || !at.closest('.main')) return work();
+    const fields = () => Array.from(document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('.main input, .main textarea'));
+    const place = fields().indexOf(at);
+    const { selectionStart: from, selectionEnd: to } = at;
+    const done = await work();
+    // A field is a new one once its text has changed, so it is found by its place.
+    const back = at.dataset.col ? cellAt(Number(at.dataset.row), at.dataset.col) : at.isConnected ? at : fields()[place];
+    if (back && focusLost()) {
+      back.focus({ preventScroll: true });
+      if (from !== null) back.setSelectionRange(from, to);
+    }
+    return done;
   }, []);
 
   /** The project as the engine has it, after the cell being typed in has been sent. */
@@ -97,11 +128,11 @@ export function App() {
 
   /** Whether the open project may be let go: it is saved, or the person said what to do with the changes. */
   const okToLeave = useCallback(async (): Promise<boolean> => {
-    if (!(await settled())?.dirty) return true;
+    if (!(await keepingField(settled))?.dirty) return true;
     const answer = await new Promise<SaveAnswer>((resolve) => setAsking({ answer: resolve }));
     setAsking(null);
     return answer === 'discard' || (answer === 'save' && (await save()));
-  }, [settled, save]);
+  }, [keepingField, settled, save]);
 
   const open = useCallback(
     async (path?: string) => {
@@ -176,7 +207,7 @@ export function App() {
     return () => void stop.then((f) => f());
   }, [okToLeave, run]);
 
-  const undo = useCallback(async (cmd: 'undo' | 'redo') => (await settled(), run(cmd)), [run, settled]);
+  const undo = useCallback((cmd: 'undo' | 'redo') => keepingField(async () => (await settled(), run(cmd))), [keepingField, run, settled]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -190,14 +221,14 @@ export function App() {
         undo(key === 'y' || e.shiftKey ? 'redo' : 'undo');
         return;
       }
-      const act = { s: () => save(e.shiftKey), o: () => open(), n: startNew }[key];
+      const act = { s: () => keepingField(() => save(e.shiftKey)), o: () => open(), n: startNew }[key];
       if (!act) return;
       e.preventDefault();
       act();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [save, open, startNew, undo]);
+  }, [keepingField, save, open, startNew, undo]);
 
   // A new screen, or the first analysis, replaces the button that was pressed for it. The focus then goes to the main area,
   // so that Tab carries on from there.
@@ -218,17 +249,27 @@ export function App() {
   // Where the focus last was in the study table and in the main area, for the two commands below.
   const lastCell = useRef<{ row: string; col: string; id: number } | null>(null);
   const lastInMain = useRef<HTMLElement | null>(null);
-  const cellAt = (row: number, col: string) => document.querySelector<HTMLInputElement>(`.studies input[data-row="${row}"][data-col="${col}"]`);
   const onMainFocus = (el: HTMLElement) => {
     lastInMain.current = el;
     const { row, col, id } = el.dataset;
     if (row && col && id) lastCell.current = { row, col, id: Number(id) };
   };
 
-  const deleteRow = () => {
+  /** The row of the cell that last had the focus, if it is still there. */
+  const currentRow = () => {
     const at = lastCell.current;
-    const cell = at && cellAt(Number(at.row), at.col);
-    if (!at || Number(cell?.dataset.id) !== at.id) return setError('Click a cell in the row you want to delete, and choose this again.');
+    return at && Number(cellAt(Number(at.row), at.col)?.dataset.id) === at.id ? at : null;
+  };
+  const showFormula = () => {
+    const at = currentRow();
+    if (!at) return setError('Click a cell in the row whose formula you want to see, and choose this again.');
+    // The dialog gives the focus back to the cell.
+    cellAt(Number(at.row), at.col)?.focus();
+    setExplained(at.id);
+  };
+  const deleteRow = () => {
+    const at = currentRow();
+    if (!at) return setError('Click a cell in the row you want to delete, and choose this again.');
     (cellAt(Number(at.row) + 1, at.col) ?? cellAt(Number(at.row) - 1, at.col))?.focus();
     run('delete_rows', { rows: [at.id] });
   };
@@ -292,6 +333,7 @@ export function App() {
         { label: 'Import from Prism Reference Manager…', onSelect: need(pickSources) },
         '-',
         { label: 'Add 10 rows', onSelect: need(() => (setScreen('studies'), run('add_rows', { count: 10 }))) },
+        { label: 'Show formula of current row…', onSelect: state && screen === 'studies' ? showFormula : undefined },
         { label: 'Delete current row', onSelect: state && screen === 'studies' ? deleteRow : undefined },
         { label: 'Add moderator…', onSelect: need(() => (setScreen('studies'), setDialog('moderator'))) },
       ],
@@ -371,7 +413,7 @@ export function App() {
                 )}
               </div>
             )}
-            {screen === 'studies' && state && <StudyTable state={state} run={run} onAddModerator={() => setDialog('moderator')} onImport={pickImport} />}
+            {screen === 'studies' && state && <StudyTable key={opened} state={state} run={run} onAddModerator={() => setDialog('moderator')} onImport={pickImport} explained={explained} onExplained={() => setExplained(null)} />}
             {screen === 'analyses' && state && <Analyses state={state} run={run} chosen={analysis} onChoose={setAnalysis} onAdd={addAnalysis} say={say} onError={setError} />}
             {screen === 'report' && state && <Report state={state} run={run} settled={settled} say={say} onError={setError} />}
           </div>
