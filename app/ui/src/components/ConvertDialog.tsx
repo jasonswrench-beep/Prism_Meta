@@ -71,7 +71,7 @@ export function ConvertDialog({ onClose }: { onClose: () => void }) {
             <tbody>
               {out.map((o) => (
                 <tr key={o.to}>
-                  <th scope="row">{SIZES[o.to]}</th>
+                  <th scope="row" className="nowrap">{SIZES[o.to]}</th>
                   <td className="num">{o.value.toFixed(4).replace('-', '−')}</td>
                   <td className="muted">{o.formula}</td>
                 </tr>

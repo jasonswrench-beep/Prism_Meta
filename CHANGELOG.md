@@ -1,5 +1,20 @@
 # Changes
 
+## 0.1.2
+
+Fixes for faults found while the training videos were made.
+
+- After saving, or after undo or redo, the cell or text box you were in keeps the focus.
+- **Studies > Show formula of current row** shows how a row's effect size was calculated, or what it still needs. Until now
+  the formula showed only under the mouse pointer.
+- A statistic or moderator that is added to the study table is moved into view.
+- What a row still needs is written on two lines, so that it no longer covers the cells to fill in next.
+- A project that is opened starts at the left of its study table, wherever the one before it was.
+- In a smaller window, the buttons above the study table stay on one line.
+- The boxes for the words beside the forest plot are as wide as the panel, and the list of analyses shows a long name in full
+  under the mouse pointer.
+- "Correlation, r" stays on one line in the effect size calculator.
+
 ## 0.1.1
 
 Fixes for faults found while the manual was written.
