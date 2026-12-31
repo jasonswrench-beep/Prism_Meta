@@ -8,7 +8,7 @@ Fixes for faults found while the training videos were made.
 - **Studies > Show formula of current row** shows how a row's effect size was calculated, or what it still needs. Until now
   the formula showed only under the mouse pointer.
 - A statistic or moderator that is added to the study table is moved into view.
-- What a row still needs is written on two lines, so that it no longer covers the cells to fill in next.
+- What a row still needs is written on two lines, so that it covers less of the study table.
 - A project that is opened starts at the left of its study table, wherever the one before it was.
 - In a smaller window, the buttons above the study table stay on one line.
 - The boxes for the words beside the forest plot are as wide as the panel, and the list of analyses shows a long name in full
